@@ -1114,3 +1114,60 @@ input,textarea,select{background:#071F23;border-color:#34696D}
 .back-to-portal:hover{background:#12464A;border-color:#68D4D0}
 .ece-logo-frame{border-color:#5CA9A7;box-shadow:0 0 24px rgba(64,183,191,.16)}
 @media(prefers-reduced-motion:reduce){button,.nav,.domain-card,.progress>div,.status-floating{transition:none}}
+
+/* ECE 2026 – parcours conceptuel et évaluation formative */
+.concept-grid,.concept-section,.practice-section{margin-top:16px}
+.concept-grid>.card{display:flex;flex-direction:column;align-items:flex-start}
+.concept-grid>.card>button{margin-top:auto}
+.concept-example{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;color:var(--fg);padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.practice-modes{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.practice-mode{text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:18px;white-space:normal;min-height:96px}
+.practice-mode span{color:var(--muted);font-weight:400}
+.practice-mode.selected{border-color:var(--cyan);background:var(--p2);box-shadow:inset 0 0 0 1px var(--cyan)}
+.practice-fields{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);align-items:center;gap:12px;margin:12px 0}
+.practice-fields select{width:100%;min-width:0}
+.practice-options{display:grid;gap:10px;margin:14px 0}
+.practice-option{display:flex;align-items:flex-start;gap:12px;border:1px solid var(--line);border-radius:10px;padding:14px;cursor:pointer;line-height:1.5;overflow-wrap:anywhere}
+.practice-option:has(input:checked){border-color:var(--cyan);background:var(--p2)}
+.practice-option input{width:18px;height:18px;flex-shrink:0;margin:3px 0 0;accent-color:var(--ece-turquoise)}
+.practice-option:focus-within{outline:2px solid var(--cyan);outline-offset:2px}
+.practice-option span{min-width:0}
+.practice-card h2,.practice-review summary{overflow-wrap:anywhere}
+.practice-review{padding:14px 0;border-bottom:1px solid var(--line)}
+.practice-review summary{cursor:pointer;font-weight:600;line-height:1.5}
+#practice-message{color:var(--gold)}
+@media(max-width:600px){.practice-fields{grid-template-columns:minmax(0,1fr);gap:8px}.practice-card .actions{flex-wrap:wrap}}
+
+
+/* Bibliothèque Linux : deux collections dans un seul espace pédagogique. */
+.collection-hero h1{margin-top:0;margin-bottom:8px}
+.library-summary{margin:0 0 20px}
+.library-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:min(100%,520px);padding:5px;background:var(--bg);border:1px solid var(--line);border-radius:13px;position:relative;z-index:1}
+.library-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;padding:12px 10px;background:transparent;border:1px solid transparent;color:var(--muted);font-weight:600;white-space:normal;line-height:1.35}
+.library-tabs button:hover{border-color:var(--line);background:var(--p)}
+.library-tabs button.selected{background:var(--p2);border-color:var(--ece-turquoise);color:var(--ece-cream);box-shadow:inset 0 -2px 0 var(--ece-turquoise)}
+.library-tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:28px;padding:2px 6px;border-radius:20px;background:var(--bg);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.library-tabs button.selected .library-tab-count{color:var(--cyan)}
+.library-description{margin:16px 0 12px}
+@media(max-width:600px){.library-tabs{width:100%}.library-tabs button{gap:5px;padding:10px 6px;font-size:12px}.library-tab-count{min-width:24px;padding:2px 4px;font-size:11px}}
+
+.collection-hero .collection-filters{grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
+.collection-filters input,.collection-filters select{width:100%;min-width:0}
+.collection-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin:0 0 12px}
+.collection-toolbar .actions{margin:0}
+.collection-toolbar #count{margin:0}
+.collection-grid>.card>.actions{margin-top:auto}
+@media(max-width:600px){.collection-hero .collection-filters{grid-template-columns:minmax(0,1fr)}.collection-toolbar{align-items:flex-start}}
+
+
+/* Accueil ECE Learn : quatre indicateurs de même hiérarchie. */
+.home-dashboard{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0 0}
+.dashboard-card{display:grid;grid-template-rows:auto 1fr 24px auto;gap:12px;min-width:0}
+.dashboard-card .dashboard-value{font-variant-numeric:tabular-nums;line-height:1.2}
+.dashboard-card h3{margin:0;line-height:1.4}
+.dashboard-detail{display:flex;align-items:center;min-width:0}
+.dashboard-detail .progress{width:100%;margin:0}
+.dashboard-detail p{margin:0}
+.dashboard-card button{justify-self:start;max-width:100%;white-space:normal}
+@media(max-width:1199px){.home-dashboard{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.home-dashboard{grid-template-columns:minmax(0,1fr)}}

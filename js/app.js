@@ -6,6 +6,9 @@ const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,
 const persisted=window.ECE_STORAGE.load();
 const state={
   view:'home',
+  conceptId:CONCEPTS[0].id,
+  conceptDone:new Set(Array.isArray(persisted.conceptDone)?persisted.conceptDone.filter(id=>conceptById(id)):[]),
+  practiceHistory:Array.isArray(persisted.practiceHistory)?persisted.practiceHistory.filter(x=>x&&Number.isFinite(x.points)&&Number.isFinite(x.total)&&x.total>0).slice(-100):[],
   active:0,
   domain:-1,
   search:'',
@@ -45,21 +48,26 @@ state.fs=JSON.parse(JSON.stringify(persisted.fs||initialFS));
 function save() {
   window.ECE_STORAGE.save({
     done: [...state.done],
+    conceptDone:[...state.conceptDone],
+    practiceHistory:state.practiceHistory,
     labDone: [...state.labDone],
     labStarted: [...state.labStarted],
     attempts: state.attempts,
     fs: state.fs
   });
-  const n = window.ECE_PROGRESS.summary(state, COMMANDS.length).notions;
-  document.getElementById('status').innerHTML = `<span class="status-item"><span class="status-value">${n}/${COMMANDS.length}</span> notions validées</span>` +
+  const summary=window.ECE_PROGRESS.summary(state, COMMANDS.length);
+  document.getElementById('status').innerHTML = `<span class="status-item"><span class="status-value">${state.conceptDone.size}/${CONCEPTS.length}</span> fiches conceptuelles</span>` +
     `<span class="status-divider" aria-hidden="true"></span>` +
-    `<span class="status-item"><span class="status-value">${state.labDone.size}/7</span> labs réussis</span>` +
+    `<span class="status-item"><span class="status-value">${summary.notions}/${COMMANDS.length}</span> fiches pratiques</span>` +
     `<span class="status-divider" aria-hidden="true"></span>` +
-    `<span class="status-item status-xp"><span class="status-value">${window.ECE_PROGRESS.summary(state, COMMANDS.length).xp}</span> XP</span>`;
+    `<span class="status-item"><span class="status-value">${summary.labs}/${LABS.length}</span> laboratoires réussis</span>` +
+    `<span class="status-divider" aria-hidden="true"></span>` +
+    `<span class="status-item status-xp"><span class="status-value">${summary.xp}</span> XP</span>`;
 }
 const NAV=[
   ['home','⌂','Accueil'],
-  ['catalog','▦','Bibliothèque'],
+  ['library','▦','Bibliothèque'],
+  ['practice','✓','Entraînement'],
   ['terminal','⌘','Terminal'],
   ['labs','⚗','Laboratoires'],
   ['sim','◈','Simulateurs'],
@@ -73,7 +81,7 @@ function card(c,i){
     `<h3>${esc(c.name)}</h3>` +
     `<p class="muted">${esc(c.desc)}</p>` +
     `<div class="code">${esc(c.example)}</div>` +
-    `<div class="actions"><button data-learn="${i}" class="primary">Comprendre et pratiquer →</button></div></article>`;
+    `<div class="actions"><button data-learn="${i}" class="primary">Pratiquer →</button></div></article>`;
 }
 function learningPath(){
   const steps=PARTS.map((part,i)=>{
@@ -81,33 +89,49 @@ function learningPath(){
     const done=indices.filter(j=>state.done.has(j)).length;
     const total=indices.length;
     const labDone=state.labDone.has(i);
-    const finished=done===total&&labDone;
-    const started=done>0||labDone;
+    const concepts=conceptProgress(i+1);
+    const finished=done===total&&labDone&&concepts.done===concepts.total;
+    const started=done>0||labDone||concepts.done>0;
     const next=indices.find(j=>!state.done.has(j))??indices[0];
     const klass=finished?'complete':started?'partial':'';
-    const status=finished?'Étape terminée':done===total?'Laboratoire à terminer':started?'En cours':'À commencer';
+    const status=finished?'Étape terminée':done===total&&concepts.done===concepts.total?'Laboratoire à terminer':done===total&&labDone?'Fiches conceptuelles à étudier':started?'En cours':'À commencer';
     return `<article class="path-step ${klass}"><span class="path-status">${status}</span>` +
     `<span class="tag">ÉTAPE ${i+1}</span>` +
     `<h3>${esc(part.title)}</h3>` +
-    `<div class="path-bottom"><p class="path-notions">Notions validées : ${done} / ${total}</p>` +
-    `<div class="progress" role="progressbar" aria-label="Notions validées dans le domaine ${i+1}" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><div style="width:${total?Math.round(100*done/total):0}%"></div></div>` +
+    `<div class="path-bottom"><p class="path-notions">Fiches pratiques validées : ${done} / ${total}</p>` +
+    `<div class="progress" role="progressbar" aria-label="Fiches pratiques validées dans le domaine ${i+1}" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><div style="width:${total?Math.round(100*done/total):0}%"></div></div>` +
+    `<p class="path-notions concept-section">Fiches conceptuelles étudiées : ${concepts.done} / ${concepts.total}</p>` +
+    `<div class="progress" role="progressbar" aria-label="Fiches conceptuelles étudiées dans le domaine ${i+1}" aria-valuemin="0" aria-valuemax="${concepts.total}" aria-valuenow="${concepts.done}"><div style="width:${concepts.done/concepts.total*100}%"></div></div>` +
+    `<button data-concept-domain="${i}">Étudier les fiches conceptuelles →</button>` +
     `<button class="path-lab" data-lab="${i}" aria-label="Ouvrir le laboratoire du domaine ${i+1}, ${labDone?'validé':'à valider'}"><span>⚗ Laboratoire</span><span>${labDone?'✓ 1 / 1':'0 / 1'} →</span></button>` +
     `<button data-learn="${next}">${done===total?'Revoir le module':'Continuer le parcours →'}</button>` +
     `</div></article>`;
   }).join('');
   return `<section aria-label="Parcours pédagogique"><div class="path-head"><h2>Ton parcours Linux</h2></div>` +
-    `<p class="muted">Avance de module en module. Chaque étape comprend des notions à pratiquer et un laboratoire à réussir.</p>` +
+    `<p class="muted">Avance de module en module. Chaque étape comprend des fiches conceptuelles à étudier, des fiches pratiques à valider et un laboratoire à réussir.</p>` +
     `<div class="path-track">${steps}</div></section>`;
+}
+// Le tableau de bord distingue progression mesurée et ressources d'entraînement disponibles.
+function homeDashboard(){
+  const summary=window.ECE_PROGRESS.summary(state,COMMANDS.length);
+  const items=[
+    {id:'concepts',label:'Fiches conceptuelles étudiées',done:state.conceptDone.size,total:CONCEPTS.length,action:'Comprendre'},
+    {id:'catalog',label:'Fiches pratiques validées',done:summary.notions,total:COMMANDS.length,action:'Pratiquer'},
+    {id:'labs',label:'Laboratoires réussis',done:summary.labs,total:LABS.length,action:'Expérimenter'},
+    {id:'practice',label:'Questions disponibles',total:PRACTICE.length,action:'S’entraîner'}
+  ];
+  const sessions=state.practiceHistory.length;
+  return `<section class="home-dashboard" aria-label="Tableau de bord Linux">${items.map(item=>{
+    const tracked=item.done!==undefined;
+    return `<article class="card dashboard-card" data-dashboard="${item.id}"><div class="big dashboard-value">${tracked?item.done+'/':''}${item.total}</div><h3>${item.label}</h3><div class="dashboard-detail">${tracked?`<div class="progress" role="progressbar" aria-label="${item.label}" aria-valuemin="0" aria-valuemax="${item.total}" aria-valuenow="${item.done}"><div style="width:${item.total?Math.min(100,item.done/item.total*100):0}%"></div></div>`:`<p class="muted small">${sessions} session${sessions>1?'s':''} terminée${sessions>1?'s':''}</p>`}</div><button data-nav="${item.id}">${item.action} →</button></article>`;
+  }).join('')}</section>`;
 }
 function home(){
   return `<div class="hero"><div class="eyebrow">EXPLORE · COMPRENDS · EXPÉRIMENTE</div><h1>Linux s'apprend<br><span style="color:var(--cyan)">en le pratiquant.</span></h1>` +
     `<p class="muted" style="max-width:670px">Un véritable parcours d'entraînement : découvre pourquoi une commande existe, lis un exemple expliqué, exécute-la dans un laboratoire isolé, résous des enquêtes et mesure ta progression. Construit à partir des compétences du cours Operating Systems: Linux.</p>` +
-    `<div class="actions"><button class="primary" data-nav="catalog">Explorer les ${COMMANDS.length} notions →</button>` +
-    `<button data-nav="labs">Lancer un laboratoire</button>` +
-    `<button data-nav="terminal">Ouvrir le terminal</button></div></div>${learningPath()}<div class="grid"><div class="card"><div class="big">${COMMANDS.length}</div><span class="muted">fiches de commandes et mécanismes</span></div>` +
-    `<div class="card"><div class="big">${state.done.size}</div><span class="muted">fiches validées</span><div class="progress"><div style="width:${state.done.size/COMMANDS.length*100}%"></div></div></div>` +
-    `<div class="card"><div class="big">${state.labDone.size}/7</div><span class="muted">laboratoires résolus</span></div></div>` +
-    `<h2>Choisir un premier défi</h2>` +
+    `<div class="actions"><button class="primary" data-nav="library">Explorer la bibliothèque · ${COMMANDS.length+CONCEPTS.length} fiches →</button>` +
+    `<button data-nav="practice">S’entraîner →</button><button data-nav="labs">Lancer un laboratoire</button>` +
+    `<button data-nav="terminal">Ouvrir le terminal</button></div></div>${learningPath()}${homeDashboard()}<h2>Choisir un premier défi</h2>` +
     `<div class="grid"><div class="card"><div class="iconbox">📂</div><h3>Je découvre les fichiers</h3><p class="muted">Chemins, répertoires, fichiers et métadonnées.</p>` +
     `<button data-learn="1">Commencer avec ls →</button></div>` +
     `<div class="card"><div class="iconbox">🔎</div><h3>J'enquête sur des erreurs</h3><p class="muted">grep, wc, pipes et journaux.</p>` +
@@ -115,21 +139,15 @@ function home(){
     `<div class="card"><div class="iconbox">🛡️</div><h3>Je sécurise un dossier</h3><p class="muted">Comprendre rwx, chmod et les groupes.</p>` +
     `<button data-lab="4">Laboratoire permissions →</button></div></div>`;
 }
-function catalog(){
-  return `<div class="hero"><div class="eyebrow">BIBLIOTHÈQUE INTERACTIVE</div><h1>Comprendre chaque commande.</h1>` +
-    `<p class="muted">Les fiches commencent par le rôle de la commande, puis présentent un exemple, un piège et un exercice. Recherche une notion et choisis ton domaine.</p>` +
-    `<div class="grid"><input id="search" placeholder="Rechercher : grep, permissions, mémoire, fork..." value="${esc(state.search)}" aria-label="Rechercher une commande"><select id="domainselect" aria-label="Filtrer par domaine"><option value="-1">Tous les domaines</option>${PARTS.map((p,i)=>`<option value="${i}" ${state.domain===i?'selected':''}>P${i+1} · ${esc(p.title)}</option>`).join('')}</select></div></div>` +
-    `<p id="count" class="muted small"></p>` +
-    `<div class="grid" id="cards"></div>`;
-}
+function catalog(){return collectionView('catalog')}
 function filterCards(){
-  let q=state.search.toLocaleLowerCase();
-  let list=COMMANDS.map((c,i)=>({...c,i}))
-    .filter(c=>(state.domain===-1||c.part===state.domain)&&(`${c.name} ${c.desc} ${c.tip} ${c.example}`).toLocaleLowerCase().includes(q));
-  $('count').textContent=`${list.length} notions affichées sur ${COMMANDS.length}`;
-  $('cards').innerHTML=list.length
-    ?list.map(c=>card(c,c.i)).join('')
-    :'<div class="card">Aucune notion trouvée. Essaie un autre terme.</div>';
+  const concept=state.view==='concepts';
+  const list=filterCollection(state.view,state.domain,state.search);
+  const total=concept?CONCEPTS.length:COMMANDS.length;
+  const name=concept?'fiche conceptuelle':'fiche pratique';
+  const plural=list.length===1?'':'s';
+  $('count').textContent=`${list.length} ${name.split(' ').map(w=>w+plural).join(' ')} affichée${plural} sur ${total}`;
+  $('cards').innerHTML=list.length?list.map(c=>concept?conceptCard(c):card(c,c.i)).join(''):'<div class="card">Aucune fiche trouvée. Essaie un autre terme ou domaine.</div>';
 }
 const concepts=[
   ['Architecture & POSIX','Une application utilise des fonctions de bibliothèque et des appels système pour accéder aux ressources. Le noyau arbitre les accès au matériel. POSIX spécifie des interfaces communes à de nombreux systèmes Unix.'],
@@ -601,11 +619,10 @@ function progressView(){
   let counts=window.ECE_PROGRESS.byDomain(PARTS, COMMANDS, state.done);
   return `<div class="hero"><div class="eyebrow">MON PARCOURS</div><h1>Apprendre à ton rythme.</h1>` +
     `<p class="muted">Progression enregistrée localement sur cet appareil. Tu peux exporter ton bilan, mais ce navigateur n'envoie aucune note à un serveur.</p>` +
-    `<div class="grid"><div class="card"><div class="big">${state.done.size}/${COMMANDS.length}</div><p>Notions travaillées</p></div>` +
+    `<div class="grid"><div class="card"><div class="big">${state.done.size}/${COMMANDS.length}</div><p>Fiches pratiques validées</p></div>` +
     `<div class="card"><div class="big">${state.labDone.size}/7</div><p>Laboratoires terminés</p></div>` +
     `<div class="card"><div class="big">${window.ECE_PROGRESS.summary(state, COMMANDS.length).xp}</div><p>Points d'expérience</p></div></div></div>` +
-    `<div class="card"><h2>Progression par domaine</h2>${counts.map(([p,total,n],i)=>`<p><strong>P${i+1} · ${esc(p.title)}</strong><span style="float:right">${n}/${total}</span></p>` +
-    `<div class="progress"><div style="width:${n/total*100}%"></div></div>`).join('')}<div class="actions"><button data-exportprogress="1">Exporter mon bilan JSON</button><button data-resetprogress="1">Réinitialiser la progression</button></div></div>`
+    `<div class="card concept-section"><h2>Fiches conceptuelles et entraînement</h2><p>${state.conceptDone.size}/${CONCEPTS.length} fiches conceptuelles étudiées · ${state.practiceHistory.length} sessions terminées</p>${state.practiceHistory.length?`<p>Dernière session : ${state.practiceHistory.at(-1).points}/${state.practiceHistory.at(-1).total}</p>`: ''}<div class="actions"><button data-nav="concepts">Fiches conceptuelles</button><button data-nav="practice">Entraînement</button></div></div><div class="card concept-section"><h2>Progression par domaine</h2>${counts.map(([p,total,n],i)=>{const c=conceptProgress(i+1);return `<section class="concept-section"><h3>P${i+1} · ${esc(p.title)}</h3><p>Fiches pratiques validées : ${n}/${total}</p><div class="progress" role="progressbar" aria-label="P${i+1} fiches pratiques validées" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${n}"><div style="width:${n/total*100}%"></div></div><p>Fiches conceptuelles étudiées : ${c.done}/${c.total}</p><div class="progress" role="progressbar" aria-label="P${i+1} fiches conceptuelles étudiées" aria-valuemin="0" aria-valuemax="${c.total}" aria-valuenow="${c.done}"><div style="width:${c.done/c.total*100}%"></div></div><div class="actions"><button data-practical-domain="${i}">Fiches pratiques</button><button data-concept-domain="${i}">Fiches conceptuelles</button></div></section>`}).join('')}<div class="actions"><button data-exportprogress="1">Exporter mon bilan JSON</button><button data-resetprogress="1">Réinitialiser la progression</button></div></div>`
 }
 function render(){
   save();
@@ -615,12 +632,15 @@ function render(){
   app.innerHTML=state.view==='home'?home()
     :state.view==='catalog'?catalog()
     :state.view==='learn'?lesson()
+    :state.view==='concepts'?conceptCatalog()
+    :state.view==='concept'?conceptView()
+    :state.view==='practice'?practiceView()
     :state.view==='terminal'?terminalView()
     :state.view==='labs'?labs()
     :state.view==='lab'?labView()
     :state.view==='bash'?bashView()
     :state.view==='sim'?simView():progressView();
-  if(state.view==='catalog')filterCards();
+  if(isCollectionView(state.view))filterCards();
   if(state.view==='terminal'){
     let o=$('termout');
     o.scrollTop=o.scrollHeight;
@@ -637,11 +657,32 @@ document.addEventListener('click',e=>{
   let b=e.target.closest('button');
   if(!b)return;
   let d=b.dataset;
-  if(d.nav){
-    if(d.nav==='catalog'){state.domain=-1;state.search=''}
+  if(handleEnrichmentClick(d))return;
+  if(d.collectionTab){
+    if(d.collectionTab===state.view)return;
+    state.search=''; // Une recherche est propre au type de fiche ; le domaine reste commun.
+    goto(d.collectionTab);
+    document.querySelector('[data-collection-tab="'+d.collectionTab+'"]')?.focus({preventScroll:true});
+  }
+  else if(d.nav==='library'){
+    if(isCollectionView(state.view))return;
+    if(state.view==='learn'){state.domain=COMMANDS[state.active].part;state.search='';goto('catalog')}
+    else if(state.view==='concept'){state.domain=conceptById(state.conceptId).part-1;state.search='';goto('concepts')}
+    else {state.domain=-1;state.search='';goto('concepts')}
+  }
+  else if(d.nav){
+    if(isCollectionView(d.nav)){
+      if(state.view==='concept')state.domain=conceptById(state.conceptId).part-1;
+      else if(state.view==='learn')state.domain=COMMANDS[state.active].part;
+      else if(!isCollectionView(state.view))state.domain=-1;
+      state.search='';
+    }
+    if(d.nav==='practice'&&!practiceState.session&&isCollectionView(state.view)&&state.domain>=0){practiceState.part=state.domain+1;practiceState.concept=''}
     goto(d.nav);
   }
-  else if(d.domain!==undefined){state.domain=+d.domain;state.search='';goto('catalog')}
+  else if(d.conceptDomain!==undefined){state.domain=+d.conceptDomain;state.search='';goto('concepts')}
+  else if(d.practicalDomain!==undefined){state.domain=+d.practicalDomain;state.search='';goto('catalog')}
+  else if(d.domain!==undefined){state.domain=+d.domain;state.search='';goto(state.view==='catalog'||state.view==='learn'?'catalog':'concepts')}
   else if(d.learn!==undefined){state.active=+d.learn;goto('learn')}
   else if(d.next!==undefined){state.active=+d.next;goto('learn')}
   else if(d.choice!==undefined)checkQuiz(+d.choice);
@@ -660,10 +701,11 @@ document.addEventListener('click',e=>{
   else if(d.script)runScript();
   else if(d.preset){state.scriptSource=d.preset==='backup'?'#!/usr/bin/env bash\n# Démonstration de sauvegarde\nSOURCE=/home/student\necho "Sauvegarde de $SOURCE"\nfor f in notes logs docs; do\n  echo "Copie de $f"\ndone\necho "Terminé"':'#!/usr/bin/env bash\n# Monitoring pédagogique\necho "Rapport de supervision"\nfree -h\nuptime\necho "Analyse terminée"';render()}
   else if(d.export)download('script_ece_learn_linux.sh',$('script').value);
-  else if(d.exportprogress)download('bilan_ece_learn_linux.json',JSON.stringify({date:new Date().toISOString(),notions:[...state.done].map(i=>COMMANDS[i].name),laboratoires:[...state.labDone].map(i=>LABS[i].title),xp:window.ECE_PROGRESS.summary(state, COMMANDS.length).xp},null,2),'application/json');
+  else if(d.exportprogress)download('bilan_ece_learn_linux.json',JSON.stringify({date:new Date().toISOString(),notions:[...state.done].map(i=>COMMANDS[i].name),concepts:[...state.conceptDone],entrainements:state.practiceHistory,laboratoires:[...state.labDone].map(i=>LABS[i].title),xp:window.ECE_PROGRESS.summary(state, COMMANDS.length).xp},null,2),'application/json');
   else if(d.resetprogress){
     if(confirm('Effacer les validations et points ?')){
       state.done.clear();
+      state.conceptDone.clear();state.practiceHistory=[];clearInterval(practiceTimer);practiceState.session=null;
       state.labDone.clear();
       state.labStarted.clear();
       state.attempts={};
@@ -678,6 +720,7 @@ document.addEventListener('input',e=>{
   if(e.target.id==='script')state.scriptSource=e.target.value
 });
 document.addEventListener('change',e=>{
+  handleEnrichmentChange(e);
   if(e.target.id==='domainselect'){state.domain=+e.target.value;filterCards();navRender();window.history.replaceState(routeSnapshot(),'',routeURL(routeSnapshot()))}
   if(e.target.dataset.perm!==undefined){let a=(state.perm||'754').split('');a[+e.target.dataset.perm]=e.target.value;state.perm=a.join('');$('simcontent').innerHTML=simContent()}
 });
@@ -720,7 +763,7 @@ function syncFooterAtEnd(){
 if(mainScrollPane&&typeof mainScrollPane.addEventListener==='function')mainScrollPane.addEventListener('scroll',syncFooterAtEnd,{passive:true});
 if(mainScrollPane&&typeof mainScrollPane.addEventListener==='function')mainScrollPane.addEventListener('scroll',syncFloatingStatus,{passive:true});
 if(typeof window.addEventListener==='function')window.addEventListener('resize',syncFooterAtEnd);
-const initialRoute=routeFromURL();if(initialRoute){state.view=initialRoute.view;state.active=initialRoute.active;state.domain=initialRoute.domain;state.lab=initialRoute.lab;state.sim=initialRoute.sim;}window.history.replaceState(routeSnapshot(),'',routeURL(routeSnapshot()));
+const initialRoute=routeFromURL();if(initialRoute){state.view=initialRoute.view;state.active=initialRoute.active;state.domain=initialRoute.domain;state.lab=initialRoute.lab;state.sim=initialRoute.sim;state.conceptId=initialRoute.conceptId;}window.history.replaceState(routeSnapshot(),'',routeURL(routeSnapshot()));
 render();
 syncFooterAtEnd();
 syncFloatingStatus();

@@ -17,7 +17,7 @@ function check(name, fn) {
 
 check('All referenced local JavaScript files exist and parse', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>\s*<\/script>/g)].map(match => match[1].replace(/^\.\.\//, '').split('?')[0]);
-  assert.deepEqual(scripts, ['courses/linux/lessons/data.js', 'courses/linux/labs/data.js', 'courses/linux/terminal/fs.js', 'courses/linux/simulators/index.js', 'js/routing.js', 'js/storage.js', 'js/progress.js', 'components/navigation.js', 'components/lesson.js', 'components/quiz.js', 'courses/linux/terminal/engine.js', 'courses/linux/labs/engine.js', 'courses/linux/terminal/bash.js', 'js/app.js'], 'Unexpected script loading sequence');
+  assert.deepEqual(scripts, ['courses/linux/lessons/data.js', 'courses/linux/concepts/data.js', 'courses/linux/practice/data.js', 'courses/linux/labs/data.js', 'courses/linux/terminal/fs.js', 'courses/linux/simulators/index.js', 'js/routing.js', 'js/storage.js', 'js/progress.js', 'components/navigation.js', 'components/lesson.js', 'components/quiz.js', 'courses/linux/terminal/engine.js', 'courses/linux/labs/engine.js', 'courses/linux/terminal/bash.js', 'components/enrichment.js', 'js/app.js'], 'Unexpected script loading sequence');
   for (const path of scripts) {
     assert.ok(!path.startsWith('/') && !path.includes('..'), 'Unsafe script path');
     assert.ok(existsSync(new URL('../' + path, import.meta.url)), 'Missing script: ' + path);
@@ -25,16 +25,16 @@ check('All referenced local JavaScript files exist and parse', () => {
   }
 });
 check('HTML loads the stylesheet and application exactly once', () => {
-  assert.equal(html.includes('href="../css/styles.css"'), true);
-  assert.equal(html.includes('src="../js/app.js?v=modular-20261120-2"'), true);
-  assert.equal((html.match(/<script\b/g) || []).length, 14);
+  assert.equal(html.includes('href="../css/styles.css?v=formation-20261223-5"'), true);
+  assert.equal(html.includes('src="../js/app.js?v=formation-20261223-7"'), true);
+  assert.equal((html.match(/<script\b/g) || []).length, 17);
   assert.equal((html.match(/<style\b/g) || []).length, 0);
-  assert.equal((html.match(/<\/script>/g) || []).length, 14);
+  assert.equal((html.match(/<\/script>/g) || []).length, 17);
 });
 check('Stylesheet and branding assets exist', () => {
   assert.match(css, /@import url\('\.\/tokens\.css'\)/);
   assert.match(css, /@import url\('\.\/layout\.css'\)/);
-  assert.match(css, /@import url\('\.\/components\.css'\)/);
+  assert.match(css, /@import url\('\.\/components\.css(?:\?[^']+)?'\)/);
   assert.equal(css.split('@import url(').length - 1, 3, 'Linux must import only three stylesheets');
   assert.ok(!css.includes('linux-ece-2026.css'), 'Temporary Linux theme import must be removed');
   const linuxTokens = read('css/tokens.css');
@@ -208,4 +208,115 @@ check('Exact target architecture paths exist', () => {
     'docs/ARCHITECTURE.md','docs/DEPLOIEMENT-PREVIEW.md',
     '.github/workflows/verify-development.yml','README.md'
   ]) assert.ok(read(path).length > 0, path);
+});
+
+check('42 concepts and 140 independent formative questions, source links and stable IDs', () => {
+ const ctx={window:{}};
+ for(const f of ['courses/linux/concepts/data.js','courses/linux/practice/data.js','components/enrichment.js'])runInNewContext(read(f),ctx);
+ const {ECE_CONCEPTS:concepts,ECE_PRACTICE:bank}=ctx.window;
+ const meta=JSON.parse(read('courses/linux/course.json'));
+ assert.equal(meta.totalLearningCards,121);assert.equal(concepts.length,42);assert.equal(bank.length,140);
+ assert.equal(new Set(concepts.map(c=>c.id)).size,42);assert.equal(new Set(bank.map(q=>q.id)).size,140);assert.equal(new Set(bank.map(q=>q.prompt)).size,140);
+ for(let part=1;part<=7;part++){
+  assert.equal(concepts.filter(c=>c.part===part).length,6);
+  const qs=bank.filter(q=>q.part===part);
+  for(const [type,n] of Object.entries({QCU:11,QCM:5,VF:2,RC:2}))assert.equal(qs.filter(q=>q.type===type).length,n);
+  for(const [level,n] of Object.entries({Comprendre:6,Appliquer:8,Analyser:6}))assert.equal(qs.filter(q=>q.level===level).length,n);
+  for(const q of qs){
+   assert.ok(concepts.some(c=>c.id===q.concept&&c.part===part));
+   assert.ok(q.prompt&&q.feedback&&q.correct.length);
+   if(q.type!=='RC'){assert.equal(new Set(q.options).size,q.options.length);assert.equal(q.options.length,q.type==='VF'?2:4);assert.ok(q.correct.every(i=>Number.isInteger(i)&&i>=0&&i<q.options.length));}
+   else assert.equal(q.options.length,0);
+  }
+  assert.ok(concepts.filter(c=>c.part===part).every(c=>c.source&&c.explanation&&c.example&&c.caution&&c.links.every(id=>id>=1&&id<=79)));
+ }
+ const qcm=bank.find(q=>q.type==='QCM'),rc=bank.find(q=>q.type==='RC'),qcu=bank.find(q=>q.type==='QCU');
+ ctx.qcm=qcm;ctx.rc=rc;ctx.qcu=qcu;
+ assert.equal(runInNewContext('practiceScore(qcm,[0,1])',ctx),1);
+ assert.equal(runInNewContext('practiceScore(qcm,[0])',ctx),.5);
+ assert.equal(runInNewContext('practiceScore(qcm,[0,2])',ctx),0);
+ assert.equal(runInNewContext('practiceScore(qcm,[2,3])',ctx),0);
+ assert.equal(runInNewContext('practiceScore(qcu,[0])',ctx),1);
+ assert.equal(runInNewContext('practiceScore(qcu,[1])',ctx),0);
+ assert.equal(runInNewContext('practiceScore(rc,rc.correct[0])',ctx),1);
+ assert.equal(runInNewContext('practiceScore(rc,"incorrect")',ctx),0);
+ for(let part=1;part<=7;part++){
+  ctx.part=part;
+  assert.equal(runInNewContext('chooseQuestions({mode:"exam",part,concept:""}).length',ctx),20);
+ }
+ assert.equal(runInNewContext('chooseQuestions({mode:"targeted",part:1,concept:"",level:"Analyser",difficulty:"all",type:"all",count:20}).length',ctx),6);
+});
+
+check('Unified library shares domains, filtering, title and two collection tabs', () => {
+ const ctx={window:{}};
+ for(const f of ['courses/linux/lessons/data.js','courses/linux/concepts/data.js','courses/linux/practice/data.js','components/enrichment.js'])runInNewContext(read(f),ctx);
+ ctx.COMMANDS=ctx.window.ECE_LINUX_DATA.commands;
+ ctx.PARTS=ctx.window.ECE_LINUX_DATA.parts;
+ ctx.state={domain:4,search:"mémoire"};
+ ctx.esc=x=>String(x);
+ for(let d=0;d<7;d++){
+  ctx.d=d;
+  assert.equal(runInNewContext('filterCollection("concepts",d,"").length',ctx),6);
+  assert.ok(runInNewContext('filterCollection("catalog",d,"").length',ctx)>0);
+ }
+ assert.equal(runInNewContext('filterCollection("concepts",-1,"MEMOIRE").length',ctx),runInNewContext('filterCollection("concepts",-1,"mémoire").length',ctx));
+ assert.equal(runInNewContext('filterCollection("concepts",-1,"mmu").length',ctx),1);
+ assert.equal(runInNewContext('domainChoices()[0][1]',ctx),'Tous les domaines');
+ for(const view of ["catalog","concepts"]){
+  ctx.view=view;
+  const html=runInNewContext('collectionView(view)',ctx);
+  for(const id of ['id="search"','id="domainselect"','id="count"','id="cards"'])assert.ok(html.includes(id));
+  assert.match(html,/value="4" selected/);
+  assert.ok(html.includes('Tous les domaines'));
+  assert.ok(html.includes('<h1>Bibliothèque Linux</h1>'));
+  assert.ok(html.includes('121 fiches pédagogiques · 7 domaines'));
+  assert.match(html, /<span>Fiches conceptuelles<\/span> <span class="library-tab-count">42<\/span>/);
+  assert.match(html, /<span>Fiches pratiques<\/span> <span class="library-tab-count">79<\/span>/);
+  assert.equal((html.match(/data-collection-tab="/g)||[]).length,2);
+  assert.match(html,new RegExp('data-collection-tab="'+view+'" aria-pressed="true"'));
+  assert.match(html, /data-collection-tab="(?:catalog|concepts)" aria-pressed="false"/);
+  assert.ok(html.includes(view==='concepts'?'noyau, pagination, inode':'grep, chmod, ps'));
+  assert.ok(html.includes(view==='concepts'?'Comprendre les principes fondamentaux et les mécanismes de fonctionnement de Linux.':'Mettre en pratique les concepts étudiés à travers des commandes, des outils et des exercices guidés.'));
+  assert.ok(!html.includes('Voir les fiches'));
+ }
+ assert.ok(app.includes("['library','▦','Bibliothèque']"));
+ assert.ok(!app.includes("['concepts','◇','Concepts']"));
+});
+
+check('Four dashboard cards distinguish completed learning from available training questions', () => {
+ const ctx={window:{},COMMANDS:Array(79),CONCEPTS:Array(42),LABS:Array(7),PRACTICE:Array(140),state:{conceptDone:new Set(['C-P1-01']),done:new Set([0,2]),labDone:new Set([0]),practiceHistory:[{},{}]}};
+ runInNewContext(progress,ctx);
+ runInNewContext(app.slice(app.indexOf('function homeDashboard(){'),app.indexOf('function home(){')),ctx);
+ const html=runInNewContext('homeDashboard()',ctx);
+ assert.deepEqual([...html.matchAll(/data-dashboard="([^"]+)"/g)].map(m=>m[1]),['concepts','catalog','labs','practice']);
+ assert.deepEqual([...html.matchAll(/dashboard-value">([^<]+)</g)].map(m=>m[1]),['1/42','2/79','1/7','140']);
+ assert.equal((html.match(/role="progressbar"/g)||[]).length,3);
+ assert.deepEqual([...html.matchAll(/<h3>([^<]+)<\/h3>/g)].map(m=>m[1]),['Fiches conceptuelles étudiées','Fiches pratiques validées','Laboratoires réussis','Questions disponibles']);
+ assert.ok(html.includes('2 sessions terminées'));
+});
+
+check('Phase 1: complete source references, objectives and reciprocal navigation for 121 cards', () => {
+ const ctx={window:{}};
+ for(const f of ['courses/linux/lessons/data.js','courses/linux/concepts/data.js','courses/linux/practice/data.js','components/enrichment.js'])runInNewContext(read(f),ctx);
+ const {commands,alignment}=ctx.window.ECE_LINUX_DATA,concepts=ctx.window.ECE_CONCEPTS;
+ const syllabus=JSON.parse(read('courses/linux/syllabus/syllabus.json')),meta=JSON.parse(read('courses/linux/course.json'));
+ assert.equal(meta.alignmentCount,79);assert.equal(meta.conceptDetailsCount,42);
+ assert.equal(alignment.length,79);assert.equal(syllabus.conceptCount,42);assert.equal(syllabus.totalLearningCards,121);
+ for(const [i,a] of alignment.entries()){
+   assert.equal(a.id,i+1);assert.equal(a.part,commands[i].part+1);
+   assert.ok(a.section&&a.subsection&&a.objective&&a.concepts.length);
+   for(const id of a.concepts)assert.ok(concepts.some(c=>c.id===id&&c.part===a.part));
+   ctx.lessonId=a.id;
+   const linked=runInNewContext('linkedConcepts(lessonId)',ctx);
+   assert.ok(linked.length>0);
+   for(const c of linked){ctx.conceptId=c.id;assert.ok(runInNewContext('linkedLessons(conceptById(conceptId)).includes(lessonId)',ctx))}
+ }
+ for(const c of concepts){
+   assert.ok(c.objective&&c.observation&&c.keyPoints.length===2&&c.keyPoints.every(Boolean)&&c.additionalSources.length>0&&c.additionalSources.every(Boolean));
+   assert.ok(syllabus.domains[c.part-1].concepts.some(s=>s.id===c.id&&s.title===c.title));
+   ctx.conceptId=c.id;
+   const linked=runInNewContext('linkedLessons(conceptById(conceptId))',ctx);
+   assert.ok(linked.length&&linked.every(id=>id>=1&&id<=commands.length));
+   for(const id of linked){ctx.lessonId=id;assert.ok(runInNewContext('linkedConcepts(lessonId).some(c=>c.id===conceptId)',ctx))}
+ }
 });
