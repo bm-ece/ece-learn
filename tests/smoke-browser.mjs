@@ -154,7 +154,7 @@ try {
     await page.locator('[data-concept-done]').click();
     await page.reload();
     assert.equal(await page.evaluate(() => state.conceptDone.has('C-P6-02')), true);
-    assert.match(await page.locator('#status').innerText(), /1\/42 concepts étudiés/);
+    assert.match(await page.locator('#status').innerText(), /1\/42\s+concepts étudiés/);
     await page.locator('#nav [data-nav="progress"]').click();
     assert.equal(await page.locator('[aria-label="P6 concepts étudiés"]').getAttribute('aria-valuenow'),'1');
     await page.goBack();
