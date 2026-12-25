@@ -26,7 +26,7 @@ const address = server.address();
 const base = `http://127.0.0.1:${address.port}/ece-learn-preview/`;
 let browser;
 try {
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_EXECUTABLE ? {executablePath: process.env.CHROMIUM_EXECUTABLE} : {}) });
   for (const [label, viewport] of [
     ['desktop', { width: 1366, height: 768 }],
     ['mobile', { width: 390, height: 844 }]
@@ -59,6 +59,8 @@ try {
     assert.equal(await page.locator('a.back-to-portal').getAttribute('href'), '../', `${label}: relative portal path`);
     await page.locator('a.back-to-portal').click();
     assert.equal(new URL(page.url()).pathname, '/ece-learn-preview/', `${label}: return to portal`);
+    // Wait for the portal's script to restore the saved level, not just for navigation commit.
+    await page.waitForFunction(() => document.querySelector('#level')?.value === 'ING3');
     assert.equal(await page.locator('#level').inputValue(), 'ING3', `${label}: level preserved on return`);
     await page.locator('#courses a').click();
 
@@ -146,6 +148,40 @@ try {
     assert.equal(await page.locator('.library-description').innerText(),'Mettre en pratique les concepts étudiés à travers des commandes, des outils et des exercices guidés.');
     assert.equal(await page.locator('[data-collection-tab="catalog"]').getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('#cards > article').count(),79);
+    // Les lignes de code et les actions partagent la géométrie de chaque rangée.
+    // Les commandes longues restent entières, sans troncature ni débordement.
+    const verifyPracticalAlignment = async () => {
+      const cards = await page.locator('#cards > article').evaluateAll(elements=>elements.map(card=>{
+        const code=card.querySelector('.code'), action=card.querySelector('.actions'),button=action.querySelector('button');
+        const c=card.getBoundingClientRect(), r=code.getBoundingClientRect(), b=button.getBoundingClientRect();
+        return {top:c.top, bottom:c.bottom, codeTop:r.top,codeBottom:r.bottom,buttonTop:b.top,buttonBottom:b.bottom,
+          gap:b.top-r.bottom,overflow:code.scrollWidth>code.clientWidth+1,clipped:code.scrollHeight>code.clientHeight+1};
+      }));
+      assert.ok(cards.length>0, `${label}: practical cards visible`);
+      const rows=new Map();
+      for(const c of cards){
+        const row=[...rows.keys()].find(top=>Math.abs(top-c.top)<1)??c.top;
+        if(!rows.has(row))rows.set(row,[]);
+        rows.get(row).push(c);
+        assert.ok(c.gap>=11,`${label}: visible gap after example (${c.gap})`);
+        assert.ok(!c.overflow&&!c.clipped,`${label}: complete command text`);
+        assert.ok(c.buttonBottom<c.bottom,`${label}: action stays inside card`);
+      }
+      for(const row of rows.values()){
+        for(const c of row)for(const position of ['bottom','codeTop','codeBottom','buttonTop','buttonBottom']){
+          assert.ok(Math.abs(c[position]-row[0][position])<=1,`${label}: aligned ${position}`);
+        }
+      }
+      return Math.max(...[...rows.values()].map(row=>row.length));
+    };
+    assert.ok(await verifyPracticalAlignment()>=(label==='desktop'?2:1));
+    if(label==='desktop'){
+      // Plusieurs colonnes (comme dans la capture enseignant) et commandes multilignes.
+      await page.setViewportSize({width:1920,height:1080});
+      assert.ok(await verifyPracticalAlignment()>=4);
+      await page.setViewportSize(viewport);
+    }
+
     await page.goBack();
     assert.equal(await page.locator('[data-collection-tab="concepts"]').getAttribute('aria-pressed'),'true');
     // Cohérence des filtres, recherches et navigation des deux collections.
@@ -423,8 +459,30 @@ try {
     assert.deepEqual(failedAssets, [], `${label}: laboratory assets`);
     await page.evaluate(() => goto('sim'));
     await page.waitForFunction(() => document.querySelector('#simcontent')?.textContent?.includes('Ordonnancement CPU'));
-    assert.equal(await page.locator('[data-sim]').count(), 4, `${label}: four simulator choices`);
-    for (const kind of ['permissions', 'memory', 'network', 'process']) {
+    assert.equal(await page.locator('[data-sim]').count(), 44, `${label}: forty-four simulator choices`);
+    assert.match(await page.locator('.sim-intro').innerText(),/expérimentation et la visualisation interactive/);
+    const domainFilter=page.locator('#sim-domain-filter');
+    assert.equal(await domainFilter.locator('option').count(),8);
+    for(const [part,expected] of [[1,4],[2,7],[3,6],[4,7],[5,6],[6,7],[7,7]]){
+      await domainFilter.selectOption(String(part));
+      assert.equal(await page.locator('.sim-nav [data-sim]').count(),expected);
+      assert.ok((await page.locator('.sim-nav .sim-domain').allTextContents()).every(x=>x==='P'+part));
+      assert.equal(await page.locator('.sim-nav [aria-pressed="true"]').count(),1);
+      assert.match(await page.locator('.sim-catalog-filter [role="status"]').innerText(),new RegExp('^'+expected+' simulateur'));
+      assert.equal(new URL(page.url()).searchParams.get('domaine'),String(part));
+    }
+    await page.locator('.sim-nav [data-sim="containers"]').click();
+    assert.equal(await domainFilter.inputValue(),'7');
+    await page.reload({waitUntil:'load'});
+    assert.equal(await domainFilter.inputValue(),'7');
+    assert.equal(await page.locator('.sim-nav [data-sim]').count(),7);
+    assert.equal(await page.locator('.sim-nav [data-sim="containers"]').getAttribute('aria-pressed'),'true');
+    await domainFilter.selectOption('0');
+    assert.equal(await page.locator('.sim-nav [data-sim]').count(),44);
+    assert.equal(new URL(page.url()).searchParams.has('domaine'),false);
+    assert.equal(await page.locator('.sim-nav [data-sim="containers"]').getAttribute('aria-pressed'),'true');
+
+    for (const kind of ['architecture','pipes','shell','permissions','filesystem','memory','network','containers','lifecycle','process']) {
       await page.locator(`[data-sim="${kind}"]`).click();
       assert.ok((await page.locator('#simcontent').innerText()).trim().length > 100, `${label}: ${kind} simulator empty`);
     }
@@ -449,6 +507,235 @@ try {
     for (const stage of ['DNS', 'ROUTAGE', 'INTERFACE', 'SOCKET']) {
       assert.ok((await page.locator('#simcontent').innerText()).includes(stage), `${label}: network stage ${stage}`);
     }
+    // Phase 3: vérifier de vraies transitions, les routes et chaque nouveau modèle.
+    const action = key => page.locator('[data-sim-action="'+key+'"]').click();
+    const field = (key,value) => page.locator('[data-sim-field="'+key+'"]').selectOption(value);
+    const openSim = id => page.locator('[data-sim="'+id+'"]').click();
+    await openSim('architecture');
+    for(const mode of ['boot','call']){
+      await field('archMode',mode);
+      assert.equal(await page.locator('.sim-transition').count(),0);
+      assert.equal(await page.locator('.sim-flow .sim-step-button').count(),5);
+      const short=await page.locator('.sim-flow [aria-current="step"] span').innerText();
+      const long=await page.locator('.sim-arch-detail p').innerText();
+      assert.notEqual(short,long);
+      await action('archNext');
+      assert.equal(await page.locator('.sim-transition').count(),1);
+      assert.match(await page.locator('.sim-arch-counter').innerText(),/2 \/ 5/);
+      assert.match(await page.locator('.sim-flow [aria-current="step"]').innerText(),mode==='boot'?/Chargeur/:/API/);
+      await action('arch-step-4');
+      assert.equal(await page.locator('.sim-transition').count(),4);
+      assert.equal(await page.locator('[data-sim-action="archNext"]').isDisabled(),true);
+      await action('archBack');
+      assert.equal(await page.locator('.sim-transition').count(),3);
+      await action('reset');
+      assert.equal(await page.locator('.sim-transition').count(),0);
+    }
+    await field('archOp','write');
+    await action('arch-step-3');
+    assert.match(await page.locator('.sim-arch-detail p').innerText(),/écriture/);
+    await field('archOp','pid');
+    assert.equal(await page.locator('.sim-transition').count(),0);
+    assert.match(await page.locator('.sim-arch-counter').innerText(),/1 \/ 5/);
+    await openSim('process'); await field('policy','fcfs'); await action('scheduleAll');
+    assert.equal(await page.evaluate(()=>simState.scheduler.time),12);
+    assert.equal(await page.locator('.sim-slot').count(),12);
+    await field('policy','rr'); await action('scheduleAll');
+    assert.equal(await page.evaluate(()=>simState.scheduler.jobs.every(j=>j.left===0)),true);
+    await openSim('lifecycle'); await action('life-fork'); await action('life-exec'); await action('life-exit');
+    assert.match(await page.locator('#simcontent').innerText(),/ZOMBIE/);
+    await action('life-wait'); assert.equal(await page.evaluate(()=>simState.lifecycle.child),null);
+    await action('reset'); await action('life-fork'); await action('life-wait');
+    assert.match(await page.locator('#simcontent').innerText(),/WAITING/);
+    await action('life-exit'); assert.equal(await page.evaluate(()=>simState.lifecycle.waited),true);
+    await openSim('filesystem'); await action('fs-hard'); await action('fs-sym'); await action('fs-open'); await action('fs-unlink');
+    assert.match(await page.locator('#simcontent').innerText(),/Lien pendant/);
+    await action('fs-unlinkhard'); assert.equal(await page.evaluate(()=>!!simState.filesystem.nodes[41]),true);
+    await action('fs-close'); assert.equal(await page.evaluate(()=>!!simState.filesystem.nodes[41]),false);
+    await openSim('permissions'); await field('mask','077');
+    assert.match(await page.locator('#simcontent').innerText(),/600 · rw-------/);
+    await field('permSubject','others'); assert.match(await page.locator('.sim-output').innerText(),/Accès refusé/);
+    await openSim('memory'); await field('memFrames','3'); await field('memPolicy','fifo'); await action('mem-demo');
+    assert.equal(await page.evaluate(()=>simState.memory.faults),5);
+    await field('memPolicy','lru'); await action('mem-demo');
+    assert.equal(await page.evaluate(()=>simState.memory.faults),4);
+    await page.locator('#sim-address').fill('769'); await action('mem-address');
+    assert.equal(await page.evaluate(()=>simState.memory.last.offset),1);
+    await openSim('pipes'); await field('pipeMode','reverse'); await action('pipe-run');
+    assert.match(await page.locator('.sim-output, .sim-tile').allTextContents().then(x=>x.join(' ')),/introuvable/);
+    assert.equal(await page.evaluate(()=>simState.pipes.last.fd2),'terminal');
+    await field('pipeMode','redirect'); await action('pipe-run');
+    assert.equal(await page.evaluate(()=>simState.pipes.last.fd2),'rapport.txt');
+    await openSim('shell'); await field('shellExport','yes'); await field('shellQuote','no'); await field('shellFail','yes'); await action('shell-run');
+    assert.match(await page.locator('#simcontent').innerText(),/1 \(échec\)/);
+    await openSim('network'); await field('networkFault','ROUTAGE'); await action('network-next'); await action('network-next');
+    assert.match(await page.locator('.sim-output').innerText(),/Échec détecté : ROUTAGE/);
+    await action('network-repair'); for(let i=0;i<4;i++)await action('network-next');
+    assert.match(await page.locator('.sim-output').innerText(),/Toutes les étapes/);
+    await openSim('containers'); await field('containerNS','no'); await field('containerLimit','no');
+    assert.match(await page.locator('#simcontent').innerText(),/PID 4201/);
+    assert.match(await page.locator('#simcontent').innerText(),/100%/);
+    // Nouveaux modèles : interactions et résultats, sur chaque taille d’écran.
+    await openSim('privileges');await action('adv-priv-run');
+    assert.match(await page.locator('.sim-output').innerText(),/refusé/i);
+    await field('adv-identity','root');await action('adv-priv-run');
+    assert.match(await page.locator('.sim-output').innerText(),/autorisé/i);
+    await field('adv-operation','instruction');await action('adv-priv-run');
+    assert.match(await page.locator('.sim-output').innerText(),/refusée/i);
+    await openSim('shell-expansion');await action('adv-exp-run');
+    assert.equal(await page.locator('.sim-mini-grid .sim-tile').count(),2);
+    await field('adv-quote','double');await action('adv-exp-run');
+    assert.equal(await page.locator('.sim-mini-grid .sim-tile').count(),1);
+    await openSim('synchronization');await action('adv-sync-demo');
+    assert.match(await page.locator('.sim-output').innerText(),/Mise à jour perdue/);
+    await field('adv-mutex','yes');await action('adv-sync-demo');
+    assert.match(await page.locator('.sim-output').innerText(),/Résultat correct/);
+    await openSim('deadlock');await action('adv-lock-demo');
+    assert.match(await page.locator('.sim-output').innerText(),/Interblocage détecté/);
+    await field('adv-lock-order','same');await action('adv-lock-demo');
+    assert.match(await page.locator('.sim-output').innerText(),/terminé/);
+    await openSim('paths');await field('adv-traverse','no');await action('adv-path-all');
+    assert.match(await page.locator('.sim-output').innerText(),/EACCES/);
+    await field('adv-path','mount');await field('adv-mounted','no');await action('adv-path-all');
+    assert.match(await page.locator('.sim-output').innerText(),/ENOENT/);
+    await field('adv-mounted','yes');await action('adv-path-all');
+    assert.match(await page.locator('.sim-output').innerText(),/inode 301/);
+    await openSim('address-space');await action('adv-address-call');await action('adv-address-malloc');
+    assert.match(await page.locator('.sim-output').innerText(),/1 Kio.*4 Kio/);
+    await action('adv-address-free');await action('adv-address-return');
+    assert.match(await page.locator('.sim-output').innerText(),/0 Kio.*0 Kio/);
+    await openSim('observatory');await field('adv-diagnosis','io');await action('adv-diagnose');
+    assert.match(await page.locator('.sim-output').innerText(),/à revoir/);
+    await field('adv-diagnosis','cpu');await action('adv-diagnose');
+    assert.match(await page.locator('.sim-output').innerText(),/cohérent/);
+    await openSim('virtualization');await field('adv-virt-failure','kernel');
+    assert.match(await page.locator('.sim-output').innerText(),/^2 application/);
+    await field('adv-virt-kind','vm');await field('adv-virt-failure','kernel');
+    assert.match(await page.locator('.sim-output').innerText(),/^1 application/);
+    await action('reset');assert.match(await page.locator('.sim-output').innerText(),/simule une panne/);
+    await openSim('pipes');await field('pipeMode','input');await action('pipe-run');assert.match(await page.locator('#simcontent').innerText(),/4 lignes/);
+    await field('pipeMode','error-only');await action('pipe-run');assert.match(await page.locator('#simcontent').innerText(),/introuvable/);
+    await openSim('regex');assert.equal(await page.locator('.sim-regex-row mark').count(),4);
+    await page.locator('#sim-regex-pattern').fill('^2[0-9]{2}$');
+    assert.equal(await page.locator('.sim-regex-row mark').count(),2);
+    await page.locator('#sim-regex-pattern').fill('[');assert.match(await page.locator('.sim-output').innerText(),/invalide/);
+    await openSim('log-analysis');await field('adv-log-filter','errors');
+    await action('adv-log-step-4');assert.match(await page.locator('.sim-stats').last().innerText(),/5/);
+    await action('adv-log-next');assert.match(await page.locator('.sim-output').innerText(),/5 requêtes/);
+    await openSim('find-files');await field('adv-find-type','f');await field('adv-find-pattern','*.log');await field('adv-find-size','yes');
+    assert.equal(await page.locator('.sim-table tbody tr').filter({hasText:'Retenu'}).count(),2);
+    await openSim('text-tools');await action('adv-text-run');assert.match(await page.locator('.sim-text-output').last().innerText(),/ALERTE disque ERROR/);
+    await field('adv-text-mode','all');await action('adv-text-run');assert.match(await page.locator('.sim-text-output').last().innerText(),/ALERTE disque ALERTE/);
+    await field('adv-text-tool','xargs');await action('adv-text-run');assert.match(await page.locator('.sim-output').innerText(),/découpé/);
+    await field('adv-text-mode','nul');await action('adv-text-run');assert.match(await page.locator('.sim-output').innerText(),/trois noms/);
+    await openSim('resources');await field('adv-resource-io','two');await action('adv-resource-tick');await action('adv-resource-all');
+    assert.ok(await page.evaluate(()=>advancedState.resources.jobs.every(j=>!j.cpu&&!j.io)));
+    await openSim('awk-aggregate');await field('adv-awk-hour','09');await field('adv-awk-group','service');
+    assert.match(await page.locator('.sim-table').last().innerText(),/web\s+2\s+200\s+100\.0/);
+    await openSim('script-flow');await field('adv-flow-missing','b.txt');await action('adv-flow-all');
+    assert.match(await page.locator('.sim-output').innerText(),/Échec partiel/);
+    await field('adv-flow-policy','stop');await action('adv-flow-all');assert.match(await page.locator('.sim-output').innerText(),/Arrêt immédiat/);
+    await openSim('fd-inheritance');await action('adv-fd-fork');await action('adv-fd-parent-read');await action('adv-fd-child-read');assert.match(await page.locator('.sim-log').innerText(),/Fils.*offset = 2/);
+    await field('adv-fd-cloexec','yes');await action('adv-fd-fork');await action('adv-fd-exec');assert.equal(await page.evaluate(()=>advancedState['fd-inheritance'].childOpen),false);
+    await openSim('mount-persistence');await field('adv-mount-kind','tmpfs');await action('adv-mount-mount');await action('adv-mount-write');await action('adv-mount-save');await action('adv-mount-reboot');
+    assert.equal(await page.evaluate(()=>advancedState['mount-persistence'].content),false);assert.equal(await page.evaluate(()=>advancedState['mount-persistence'].mounted),true);
+    await openSim('cow');await action('adv-cow-fork');await action('adv-cow-child-write');assert.equal(await page.evaluate(()=>advancedState.cow.copies),1);await action('adv-cow-parent-write');assert.equal(await page.evaluate(()=>advancedState.cow.copies),1);
+    await openSim('services');await action('adv-service-enable');assert.equal(await page.evaluate(()=>advancedState.services.status),'inactive');await action('adv-service-boot');assert.equal(await page.evaluate(()=>advancedState.services.status),'active');await field('adv-service-config','bad');await action('adv-service-restart');assert.equal(await page.evaluate(()=>advancedState.services.status),'failed');
+    // Remaining mechanisms: validate the actual interaction wiring, not just model functions.
+    await openSim('unix-composition');await field('adv-mec-unix-composition--delimiter','wrong');assert.match(await page.locator('.sim-output').innerText(),/séparateur est incorrect/);
+    await openSim('cut-wc');await field('adv-mec-cut-wc--field','1');await field('adv-mec-cut-wc--only','yes');assert.match(await page.locator('.sim-table').innerText(),/wc -m/);
+    await openSim('bash-loops');await field('adv-mec-bash-loops--increment','no');await action('adv-mec-bash-loops--all');assert.match(await page.locator('.sim-output').innerText(),/boucle sans fin/);
+    await openSim('bash-debug');await field('adv-mec-bash-debug--event','int');await action('adv-mec-bash-debug--run');assert.match(await page.locator('.sim-log').innerText(),/130/);
+    await openSim('cron-planner');await field('adv-mec-cron-planner--path','relative');await action('adv-mec-cron-planner--next');assert.match(await page.locator('.sim-output').innerText(),/127/);
+    await openSim('strace-reading');await field('adv-mec-strace-reading--result','missing');await action('adv-mec-strace-reading--all');assert.match(await page.locator('#simcontent').innerText(),/ENOENT/);
+    await openSim('job-control');await action('adv-mec-job-control--fg-start');await action('adv-mec-job-control--stop');await action('adv-mec-job-control--bg');assert.match(await page.locator('.sim-log').innerText(),/SIGCONT/);
+    await openSim('pseudo-filesystems');await action('adv-mec-pseudo-filesystems--exit');assert.match(await page.locator('#simcontent').innerText(),/No such file/);
+    await openSim('mount-errors');await action('adv-mec-mount-errors--mount');await action('adv-mec-mount-errors--open');await action('adv-mec-mount-errors--unmount');assert.match(await page.locator('.sim-output').innerText(),/EBUSY/);
+    await openSim('page-cache-swap');for(let i=0;i<4;i++)await action('adv-mec-page-cache-swap--alloc');assert.equal(await page.evaluate(()=>advancedState['page-cache-swap'].swap),1);await action('adv-mec-page-cache-swap--observe');assert.equal(await page.evaluate(()=>advancedState['page-cache-swap'].so),0);
+    await openSim('load-average');await field('adv-mec-load-average--blocked','6');await action('adv-mec-load-average--five');assert.ok(await page.evaluate(()=>advancedState['load-average'].avg[0]>4));
+    await openSim('sysctl-parameters');await field('adv-mec-sysctl-parameters--auth','yes');await action('adv-mec-sysctl-parameters--save');await action('adv-mec-sysctl-parameters--boot');assert.equal(await page.evaluate(()=>advancedState['sysctl-parameters'].active),20);
+    await openSim('ssh-session');await field('adv-mec-ssh-session--host','changed');await action('adv-mec-ssh-session--all');assert.match(await page.locator('.sim-output').innerText(),/Empreinte différente/);
+    await openSim('docker-lifecycle');for(const a of ['pull','create','start','write','stop','start'])await action('adv-mec-docker-lifecycle--'+a);assert.ok(await page.evaluate(()=>advancedState['docker-lifecycle'].data));await action('adv-mec-docker-lifecycle--stop');await action('adv-mec-docker-lifecycle--rm');assert.ok(await page.evaluate(()=>!advancedState['docker-lifecycle'].data&&advancedState['docker-lifecycle'].image));
+    await openSim('embedded-linux');await field('adv-mec-embedded-linux--utils','full');await action('adv-mec-embedded-linux--build');assert.match(await page.locator('.sim-output').innerText(),/Budget dépassé/);
+    for(const id of ['architecture','pipes','shell','process','lifecycle','filesystem','permissions','memory','network','containers','privileges','shell-expansion','synchronization','deadlock','paths','address-space','observatory','virtualization','regex','log-analysis','find-files','text-tools','resources','awk-aggregate','script-flow','fd-inheritance','mount-persistence','cow','services','unix-composition','cut-wc','bash-loops','bash-debug','cron-planner','strace-reading','job-control','pseudo-filesystems','mount-errors','page-cache-swap','load-average','sysctl-parameters','ssh-session','docker-lifecycle','embedded-linux']){
+      await page.goto(base+'linux/?view=sim&simulateur='+id);
+      assert.equal(await page.evaluate(()=>state.sim),id);
+      assert.equal(await page.locator('.sim-panel .sim-goal').count(),1,label+': single objective '+id);
+      assert.equal(await page.locator('[data-sim="'+id+'"]').getAttribute('aria-pressed'),'true');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+': no horizontal overflow '+id);
+    }
+    // Les trois modes sont distincts et les 44 défis sont réellement validables.
+    const allGuides=await page.evaluate(()=>Object.entries(SIM_GUIDES).map(([id,g])=>[id,g[4],SIM_TRANSFER[id][2]]));
+    for(const [id,correct,second] of allGuides){
+      await page.goto(base+'linux/?view=sim&simulateur='+id+'&mode=discovery');
+      assert.equal(await page.locator('.sim-mode-bar [aria-pressed=true]').innerText(),'Découverte');
+      assert.equal(await page.locator('.sim-learning h3').first().innerText(),'Comprendre le mécanisme');
+      assert.equal(await page.locator('[data-sim-action]').count(),0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+': discovery overflow '+id);
+      await page.locator('.sim-mode-bar [data-sim-mode=experiment]').click();
+      assert.equal(await page.locator('.sim-mode-bar [aria-pressed=true]').innerText(),'Expérimentation');
+      assert.equal(await page.locator('.sim-observe').count(),1);
+      await page.locator('.sim-mode-bar [data-sim-mode=challenge]').click();
+      assert.equal(await page.locator('.sim-observe').count(),0);
+      assert.equal(await page.locator('[data-sim-answer]').count(),3);
+      await page.locator('[data-sim-answer="'+((correct+1)%3)+'"]').click();
+      assert.match(await page.locator('.sim-feedback').innerText(),/à revoir/);
+      assert.equal(await page.evaluate(id=>state.simValidated.has(id),id),false);
+      await page.locator('[data-sim-answer="'+correct+'"]').click();
+      assert.match(await page.locator('.sim-feedback').innerText(),/Première réponse validée/);
+      assert.equal(await page.evaluate(id=>state.simValidated.has(id),id),false);
+      if(id==='architecture'){await page.reload();assert.match(await page.locator('.sim-feedback').innerText(),/Première réponse validée/);}
+      await page.locator('[data-sim-challenge-next]').click();
+      assert.match(await page.locator('.sim-learning h3').innerText(),/2 \/ 2/);
+      await page.locator('[data-sim-answer="'+((second+1)%3)+'"]').click();
+      assert.match(await page.locator('.sim-feedback').innerText(),/à revoir/);
+      assert.equal(await page.evaluate(id=>state.simValidated.has(id),id),false);
+      if(id==='architecture'){await page.reload();assert.match(await page.locator('.sim-feedback').innerText(),/à revoir/);}
+      await page.locator('[data-sim-answer="'+second+'"]').click();
+      assert.match(await page.locator('.sim-feedback').innerText(),/Défi réussi/);
+      assert.equal(await page.locator('[data-sim-panel-status]').innerText(),'Validé');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+': challenge overflow '+id);
+    }
+    await page.reload();
+    assert.equal(await page.evaluate(()=>state.simValidated.size),44);
+    assert.equal(await page.evaluate(()=>state.simExplored.size),44);
+    assert.equal(await page.locator('[data-sim-validated-count]').innerText(),'44/44');
+    await page.locator('.sim-mode-bar [data-sim-mode=challenge]').click();
+    assert.match(await page.locator('.sim-feedback').innerText(),/Défi réussi/);
+    const missions=await page.evaluate(()=>DIAGNOSTIC_MISSIONS.map(m=>[m.id,m.steps.map(s=>s[5])]));
+    for(const [id,answers] of missions){
+      await page.goto(base+'linux/?view=missions&mission='+id);
+      assert.equal(await page.locator('.nav[data-nav=sim]').getAttribute('aria-current'),'page');
+      assert.equal(await page.locator('.mission-steps [aria-current=step]').count(),1);
+      // Un aller-retour vers le simulateur de révision conserve l'étape.
+      await page.locator('[data-mission-sim]').click();
+      assert.equal(await page.evaluate(()=>state.view),'sim');
+      await page.goBack();
+      assert.equal(await page.evaluate(()=>state.mission),id);
+      for(const [i,correct] of answers.entries()){
+        assert.equal(await page.evaluate(id=>missionRun(id).step,id),i);
+        await page.locator('[data-mission-answer="'+((correct+1)%3)+'"]').click();
+        assert.match(await page.locator('.mission-panel .sim-feedback').innerText(),/À revoir/);
+        assert.equal(await page.locator('[data-mission-advance]').count(),0);
+        await page.locator('[data-mission-answer="'+correct+'"]').click();
+        assert.match(await page.locator('.mission-panel .sim-feedback').innerText(),/Décision cohérente/);
+        if(i===0){await page.reload();assert.match(await page.locator('.mission-panel .sim-feedback').innerText(),/Décision cohérente/);}
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+': mission overflow '+id);
+        await page.locator('[data-mission-advance]').click();
+      }
+      assert.match(await page.locator('.mission-panel').innerText(),/Mission réussie/);
+    }
+    await page.reload();
+    assert.equal(await page.evaluate(()=>state.missionDone.size),7);
+    await page.locator('.nav[data-nav=progress]').click();
+    assert.match(await page.locator('#app').innerText(),/44\/44 simulateurs explorés · 44\/44 défis validés · 7\/7 missions réussies/);
+    assert.equal(await page.locator('[aria-label^=P][aria-label$="défis validés"]').count(),7);
+    await page.goto(base+'linux/?view=missions&mission=invalid');assert.equal(await page.evaluate(()=>state.view),'home');
+    await page.goto(base+'linux/?view=sim&simulateur=invalid');assert.equal(await page.evaluate(()=>state.view),'home');
+    await page.goto(base+'linux/?view=concept&concept=C-P6-02');await page.locator('[data-sim="memory"]').click();
+    assert.equal(await page.evaluate(()=>state.sim),'memory');
+    await page.locator('.sim-related [data-concept="C-P6-02"]').click();
+    assert.equal(await page.evaluate(()=>state.conceptId),'C-P6-02');
     assert.deepEqual(errors, [], `${label}: simulator JavaScript errors`);
     // Préparer une seconde matière sans publier de cours fictif ni modifier le catalogue réel.
     const futurePage = await browser.newPage({ viewport });

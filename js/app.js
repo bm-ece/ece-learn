@@ -29,8 +29,16 @@ const state={
   scriptOutput:'',
   scriptSource:'#!/usr/bin/env bash\n# Script de découverte\nNOM=Linux\necho "Bonjour $NOM"\nfor x in 1 2 3; do\n  echo "Étape $x"\ndone',
   sim:'process',
+  simMode:'experiment',
+  mission:DIAGNOSTIC_MISSIONS[0].id,
+  simExplored:new Set(Array.isArray(persisted.simExplored)?persisted.simExplored.filter(simulatorExists):[]),
+  simValidated:new Set(Array.isArray(persisted.simValidated)?persisted.simValidated.filter(simulatorExists):[]),
+  missionDone:new Set(Array.isArray(persisted.missionDone)?persisted.missionDone.filter(missionById):[]),
+  simDomain:0,
   simTick:0
 };
+for(const id of state.simValidated)state.simExplored.add(id);
+restoreChallengeRuns(persisted.challengeRuns);restoreMissionRuns(persisted.missionRuns);
 const initialFS=window.ECE_LINUX_INITIAL_FS;
 if(!initialFS || !initialFS['/home/student']) throw new Error('Terminal initial filesystem failed to load');
 // Restauration des fichiers enregistrés dans le profil local, sans effacer les exercices.
@@ -50,6 +58,10 @@ function save() {
     done: [...state.done],
     conceptDone:[...state.conceptDone],
     practiceHistory:state.practiceHistory,
+    simExplored:[...state.simExplored],
+    simValidated:[...state.simValidated],
+    missionDone:[...state.missionDone],
+    challengeRuns,missionRuns,
     labDone: [...state.labDone],
     labStarted: [...state.labStarted],
     attempts: state.attempts,
@@ -131,7 +143,7 @@ function home(){
     `<p class="muted" style="max-width:670px">Un véritable parcours d'entraînement : découvre pourquoi une commande existe, lis un exemple expliqué, exécute-la dans un laboratoire isolé, résous des enquêtes et mesure ta progression. Construit à partir des compétences du cours Operating Systems: Linux.</p>` +
     `<div class="actions"><button class="primary" data-nav="library">Explorer la bibliothèque · ${COMMANDS.length+CONCEPTS.length} fiches →</button>` +
     `<button data-nav="practice">S’entraîner →</button><button data-nav="labs">Lancer un laboratoire</button>` +
-    `<button data-nav="terminal">Ouvrir le terminal</button></div></div>${learningPath()}${homeDashboard()}<h2>Choisir un premier défi</h2>` +
+    `<button data-nav="terminal">Ouvrir le terminal</button><button data-nav="sim">Simulateurs interactifs</button></div></div>${learningPath()}${homeDashboard()}<h2>Choisir un premier défi</h2>` +
     `<div class="grid"><div class="card"><div class="iconbox">📂</div><h3>Je découvre les fichiers</h3><p class="muted">Chemins, répertoires, fichiers et métadonnées.</p>` +
     `<button data-learn="1">Commencer avec ls →</button></div>` +
     `<div class="card"><div class="iconbox">🔎</div><h3>J'enquête sur des erreurs</h3><p class="muted">grep, wc, pipes et journaux.</p>` +
@@ -622,7 +634,7 @@ function progressView(){
     `<div class="grid"><div class="card"><div class="big">${state.done.size}/${COMMANDS.length}</div><p>Fiches pratiques validées</p></div>` +
     `<div class="card"><div class="big">${state.labDone.size}/7</div><p>Laboratoires terminés</p></div>` +
     `<div class="card"><div class="big">${window.ECE_PROGRESS.summary(state, COMMANDS.length).xp}</div><p>Points d'expérience</p></div></div></div>` +
-    `<div class="card concept-section"><h2>Fiches conceptuelles et entraînement</h2><p>${state.conceptDone.size}/${CONCEPTS.length} fiches conceptuelles étudiées · ${state.practiceHistory.length} sessions terminées</p>${state.practiceHistory.length?`<p>Dernière session : ${state.practiceHistory.at(-1).points}/${state.practiceHistory.at(-1).total}</p>`: ''}<div class="actions"><button data-nav="concepts">Fiches conceptuelles</button><button data-nav="practice">Entraînement</button></div></div><div class="card concept-section"><h2>Progression par domaine</h2>${counts.map(([p,total,n],i)=>{const c=conceptProgress(i+1);return `<section class="concept-section"><h3>P${i+1} · ${esc(p.title)}</h3><p>Fiches pratiques validées : ${n}/${total}</p><div class="progress" role="progressbar" aria-label="P${i+1} fiches pratiques validées" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${n}"><div style="width:${n/total*100}%"></div></div><p>Fiches conceptuelles étudiées : ${c.done}/${c.total}</p><div class="progress" role="progressbar" aria-label="P${i+1} fiches conceptuelles étudiées" aria-valuemin="0" aria-valuemax="${c.total}" aria-valuenow="${c.done}"><div style="width:${c.done/c.total*100}%"></div></div><div class="actions"><button data-practical-domain="${i}">Fiches pratiques</button><button data-concept-domain="${i}">Fiches conceptuelles</button></div></section>`}).join('')}<div class="actions"><button data-exportprogress="1">Exporter mon bilan JSON</button><button data-resetprogress="1">Réinitialiser la progression</button></div></div>`
+    `<div class="card concept-section"><h2>Fiches conceptuelles et entraînement</h2><p>${state.conceptDone.size}/${CONCEPTS.length} fiches conceptuelles étudiées · ${state.practiceHistory.length} sessions terminées</p>${state.practiceHistory.length?`<p>Dernière session : ${state.practiceHistory.at(-1).points}/${state.practiceHistory.at(-1).total}</p>`: ''}<div class="actions"><button data-nav="concepts">Fiches conceptuelles</button><button data-nav="practice">Entraînement</button></div></div><div class="card concept-section"><h2>Simulation et diagnostic</h2><p>${state.simExplored.size}/${SIMULATORS.length} simulateurs explorés · ${state.simValidated.size}/${SIMULATORS.length} défis validés · ${state.missionDone.size}/${DIAGNOSTIC_MISSIONS.length} missions réussies</p><div class="progress" role="progressbar" aria-label="Simulateurs validés" aria-valuemin="0" aria-valuemax="${SIMULATORS.length}" aria-valuenow="${state.simValidated.size}"><div style="width:${state.simValidated.size/SIMULATORS.length*100}%"></div></div><div class="actions"><button data-nav="sim">Simulateurs</button><button data-nav="missions">Missions de diagnostic</button></div></div><div class="card concept-section"><h2>Progression par domaine</h2>${counts.map(([p,total,n],i)=>{const c=conceptProgress(i+1),s=simDomainProgress(i+1);return `<section class="concept-section"><h3>P${i+1} · ${esc(p.title)}</h3><p>Fiches pratiques validées : ${n}/${total}</p><div class="progress" role="progressbar" aria-label="P${i+1} fiches pratiques validées" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${n}"><div style="width:${n/total*100}%"></div></div><p>Fiches conceptuelles étudiées : ${c.done}/${c.total}</p><div class="progress" role="progressbar" aria-label="P${i+1} fiches conceptuelles étudiées" aria-valuemin="0" aria-valuemax="${c.total}" aria-valuenow="${c.done}"><div style="width:${c.done/c.total*100}%"></div></div><p>Simulateurs explorés : ${s.explored}/${s.total} · Défis validés : ${s.validated}/${s.total}</p><div class="progress" role="progressbar" aria-label="P${i+1} défis validés" aria-valuemin="0" aria-valuemax="${s.total}" aria-valuenow="${s.validated}"><div style="width:${s.validated/s.total*100}%"></div></div><div class="actions"><button data-practical-domain="${i}">Fiches pratiques</button><button data-concept-domain="${i}">Fiches conceptuelles</button></div></section>`}).join('')}<div class="actions"><button data-exportprogress="1">Exporter mon bilan JSON</button><button data-resetprogress="1">Réinitialiser la progression</button></div></div>`
 }
 function render(){
   save();
@@ -639,7 +651,8 @@ function render(){
     :state.view==='labs'?labs()
     :state.view==='lab'?labView()
     :state.view==='bash'?bashView()
-    :state.view==='sim'?simView():progressView();
+    :state.view==='sim'?simView()
+    :state.view==='missions'?missionView():progressView();
   if(isCollectionView(state.view))filterCards();
   if(state.view==='terminal'){
     let o=$('termout');
@@ -658,6 +671,7 @@ document.addEventListener('click',e=>{
   if(!b)return;
   let d=b.dataset;
   if(handleEnrichmentClick(d))return;
+  if(handleSimClick(d,b))return;
   if(d.collectionTab){
     if(d.collectionTab===state.view)return;
     state.search=''; // Une recherche est propre au type de fiche ; le domaine reste commun.
@@ -695,17 +709,17 @@ document.addEventListener('click',e=>{
     let l=LABS[state.lab],step=labSteps[state.lab]||0;state.labLog=(state.labLog||'')+'Solution de référence : '+l.steps[step][1]+'\n';labSteps[state.lab]=step+1;if(step+1===l.steps.length){state.labDone.add(state.lab);save()}render()}
   else if(d.clear){state.termLog='';render()}
   else if(d.resetfs){if(confirm('Réinitialiser les fichiers virtuels ?')){state.fs=JSON.parse(JSON.stringify(initialFS));save();render()}}
-  else if(d.sim){state.sim=d.sim;goto('sim')}
-  else if(d.tick){state.simTick++;render()}
-  else if(d.tickreset){state.simTick=0;render()}
   else if(d.script)runScript();
   else if(d.preset){state.scriptSource=d.preset==='backup'?'#!/usr/bin/env bash\n# Démonstration de sauvegarde\nSOURCE=/home/student\necho "Sauvegarde de $SOURCE"\nfor f in notes logs docs; do\n  echo "Copie de $f"\ndone\necho "Terminé"':'#!/usr/bin/env bash\n# Monitoring pédagogique\necho "Rapport de supervision"\nfree -h\nuptime\necho "Analyse terminée"';render()}
   else if(d.export)download('script_ece_learn_linux.sh',$('script').value);
-  else if(d.exportprogress)download('bilan_ece_learn_linux.json',JSON.stringify({date:new Date().toISOString(),notions:[...state.done].map(i=>COMMANDS[i].name),concepts:[...state.conceptDone],entrainements:state.practiceHistory,laboratoires:[...state.labDone].map(i=>LABS[i].title),xp:window.ECE_PROGRESS.summary(state, COMMANDS.length).xp},null,2),'application/json');
+  else if(d.exportprogress)download('bilan_ece_learn_linux.json',JSON.stringify({date:new Date().toISOString(),notions:[...state.done].map(i=>COMMANDS[i].name),concepts:[...state.conceptDone],entrainements:state.practiceHistory,simulateursExplores:[...state.simExplored],simulateursValides:[...state.simValidated],missionsReussies:[...state.missionDone],laboratoires:[...state.labDone].map(i=>LABS[i].title),xp:window.ECE_PROGRESS.summary(state, COMMANDS.length).xp},null,2),'application/json');
   else if(d.resetprogress){
     if(confirm('Effacer les validations et points ?')){
       state.done.clear();
       state.conceptDone.clear();state.practiceHistory=[];clearInterval(practiceTimer);practiceState.session=null;
+      state.simExplored.clear();state.simValidated.clear();state.missionDone.clear();
+      for(const id of Object.keys(challengeRuns))delete challengeRuns[id];
+      for(const id of Object.keys(missionRuns))delete missionRuns[id];
       state.labDone.clear();
       state.labStarted.clear();
       state.attempts={};
@@ -716,13 +730,13 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='search'){state.search=e.target.value;filterCards()}
-  if(e.target.id==='ram'){state.ram=+e.target.value;let focused=document.activeElement;let pos=state.ram;$('simcontent').innerHTML=simContent();$('ram').focus()}
+  handleSimInput(e);
   if(e.target.id==='script')state.scriptSource=e.target.value
 });
 document.addEventListener('change',e=>{
   handleEnrichmentChange(e);
   if(e.target.id==='domainselect'){state.domain=+e.target.value;filterCards();navRender();window.history.replaceState(routeSnapshot(),'',routeURL(routeSnapshot()))}
-  if(e.target.dataset.perm!==undefined){let a=(state.perm||'754').split('');a[+e.target.dataset.perm]=e.target.value;state.perm=a.join('');$('simcontent').innerHTML=simContent()}
+  handleSimChange(e);
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id==='cmd'){
@@ -763,7 +777,7 @@ function syncFooterAtEnd(){
 if(mainScrollPane&&typeof mainScrollPane.addEventListener==='function')mainScrollPane.addEventListener('scroll',syncFooterAtEnd,{passive:true});
 if(mainScrollPane&&typeof mainScrollPane.addEventListener==='function')mainScrollPane.addEventListener('scroll',syncFloatingStatus,{passive:true});
 if(typeof window.addEventListener==='function')window.addEventListener('resize',syncFooterAtEnd);
-const initialRoute=routeFromURL();if(initialRoute){state.view=initialRoute.view;state.active=initialRoute.active;state.domain=initialRoute.domain;state.lab=initialRoute.lab;state.sim=initialRoute.sim;state.conceptId=initialRoute.conceptId;}window.history.replaceState(routeSnapshot(),'',routeURL(routeSnapshot()));
+const initialRoute=routeFromURL();if(initialRoute){state.view=initialRoute.view;state.active=initialRoute.active;state.domain=initialRoute.domain;state.lab=initialRoute.lab;state.sim=initialRoute.sim;state.simDomain=initialRoute.simDomain;state.simMode=initialRoute.simMode;state.mission=initialRoute.mission;state.conceptId=initialRoute.conceptId;}window.history.replaceState(routeSnapshot(),'',routeURL(routeSnapshot()));
 render();
 syncFooterAtEnd();
 syncFloatingStatus();

@@ -18,7 +18,7 @@ function check(name, fn) {
 
 check('All referenced local JavaScript files exist and parse', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>\s*<\/script>/g)].map(match => match[1].replace(/^\.\.\//, '').split('?')[0]);
-  assert.deepEqual(scripts, ['courses/linux/lessons/data.js', 'courses/linux/concepts/data.js', ...practiceFiles, 'courses/linux/labs/data.js', 'courses/linux/terminal/fs.js', 'courses/linux/simulators/index.js', 'js/routing.js', 'js/storage.js', 'js/progress.js', 'components/navigation.js', 'components/lesson.js', 'components/quiz.js', 'courses/linux/terminal/engine.js', 'courses/linux/labs/engine.js', 'courses/linux/terminal/bash.js', 'components/enrichment.js', 'js/app.js'], 'Unexpected script loading sequence');
+  assert.deepEqual(scripts, ['courses/linux/lessons/data.js', 'courses/linux/concepts/data.js', ...practiceFiles, 'courses/linux/labs/data.js', 'courses/linux/terminal/fs.js', 'courses/linux/simulators/mechanisms.js', 'courses/linux/simulators/advanced.js', 'courses/linux/simulators/index.js', 'courses/linux/simulators/pedagogy.js', 'courses/linux/simulators/missions.js', 'js/routing.js', 'js/storage.js', 'js/progress.js', 'components/navigation.js', 'components/lesson.js', 'components/quiz.js', 'courses/linux/terminal/engine.js', 'courses/linux/labs/engine.js', 'courses/linux/terminal/bash.js', 'components/enrichment.js', 'js/app.js'], 'Unexpected script loading sequence');
   for (const path of scripts) {
     assert.ok(!path.startsWith('/') && !path.includes('..'), 'Unsafe script path');
     assert.ok(existsSync(new URL('../' + path, import.meta.url)), 'Missing script: ' + path);
@@ -26,11 +26,11 @@ check('All referenced local JavaScript files exist and parse', () => {
   }
 });
 check('HTML loads the stylesheet and application exactly once', () => {
-  assert.equal(html.includes('href="../css/styles.css?v=formation-20261223-5"'), true);
-  assert.equal(html.includes('src="../js/app.js?v=formation-20261223-7"'), true);
-  assert.equal((html.match(/<script\b/g) || []).length, 24);
+  assert.equal(html.includes('href="../css/styles.css?v=phase3-20261225-fiches-alignement"'), true);
+  assert.equal(html.includes('src="../js/app.js?v=phase3-20261225-finalisation"'), true);
+  assert.equal((html.match(/<script\b/g) || []).length, 28);
   assert.equal((html.match(/<style\b/g) || []).length, 0);
-  assert.equal((html.match(/<\/script>/g) || []).length, 24);
+  assert.equal((html.match(/<\/script>/g) || []).length, 28);
 });
 check('Stylesheet and branding assets exist', () => {
   assert.match(css, /@import url\('\.\/tokens\.css'\)/);
@@ -382,4 +382,258 @@ check('Phase 1: complete source references, objectives and reciprocal navigation
    assert.ok(linked.length&&linked.every(id=>id>=1&&id<=commands.length));
    for(const id of linked){ctx.lessonId=id;assert.ok(runInNewContext('linkedConcepts(lessonId).some(c=>c.id===conceptId)',ctx))}
  }
+});
+
+check('Phase 3: 44 simulator models cover all 7 domains and preserve existing route IDs',()=>{
+ assert.equal(JSON.parse(read('courses/linux/course.json')).simulatorCount,44);
+ const ctx={window:{}};
+ runInNewContext(read('courses/linux/concepts/data.js'),ctx);
+ runInNewContext(read('courses/linux/simulators/mechanisms.js'),ctx);
+ runInNewContext(read('courses/linux/simulators/advanced.js'),ctx);
+ runInNewContext(read('courses/linux/simulators/index.js'),ctx);
+ ctx.assert=assert;
+ runInNewContext(`
+ const ids=SIMULATORS.map(s=>s.id);
+ assert.equal(ids.length,44);
+ assert.equal(new Set(ids).size,44);
+ assert.equal(new Set(SIMULATORS.map(s=>s.part)).size,7);
+ for(const s of SIMULATORS)assert.ok(s.goal.length>30);
+ for(const s of SIMULATORS)for(const id of s.refs)assert.ok(window.ECE_CONCEPTS.some(c=>c.id===id&&c.part===s.part));
+ for(const id of ['process','memory','permissions','network'])assert.ok(simulatorExists(id));
+ assert.equal(simulatorExists('not-a-simulator'),false);
+ assert.equal(simulatorsForDomain(0).length,44);
+ for(let part=1;part<=7;part++){
+   const visible=simulatorsForDomain(part);
+   assert.ok(visible.length>0);
+   assert.ok(visible.every(s=>s.part===part));
+ }
+ assert.equal(simulatorsForDomain(99).length,0);
+ assert.equal(ADVANCED_SIMULATORS.length,34);
+ assert.equal(MEC_SIMULATORS.length,15);
+ assert.equal(JSON.stringify([1,2,3,4,5,6,7].map(p=>simulatorsForDomain(p).length)),JSON.stringify([4,7,6,7,6,7,7]));
+ const u=MEC_FACTORIES['unix-composition']();assert.equal(unixComposition(u).groups.length,3);u.order='raw';assert.equal(unixComposition(u).groups.length,6);u.delimiter='wrong';assert.equal(unixComposition(u).groups.length,6);
+ const ct=MEC_FACTORIES['cut-wc']();ct.field='1';ct.only='yes';const cv=cutCount(ct);assert.equal(cv.lines,4);assert.equal(cv.bytes,cv.chars+1);ct.delim='comma';assert.equal(cutCount(ct).lines,0);
+ const loop=MEC_FACTORIES['bash-loops']();assert.ok(loopTrace(loop).stopped);assert.equal(loopTrace(loop).rows.length,4);loop.kind='until';assert.equal(loopTrace(loop).rows.length,4);loop.increment='no';assert.ok(!loopTrace(loop).stopped);
+ const dbg=MEC_FACTORIES['bash-debug']();dbg.event='int';assert.equal(debugTrace(dbg).status,130);assert.ok(debugTrace(dbg).cleaned);dbg.trap='no';assert.ok(!debugTrace(dbg).cleaned);
+ const cron=MEC_FACTORIES['cron-planner']();assert.equal(cronSchedule(cron).length,20);cron.hour='all';cron.day='all';assert.equal(cronSchedule(cron).length,672);
+ const tr=MEC_FACTORIES['strace-reading']();assert.equal(traceCalls(tr).filter(x=>x[0]==='read').length,2);tr.result='missing';tr.filter='file';assert.match(traceCalls(tr)[0][1],/ENOENT/);
+ const j=MEC_FACTORIES['job-control']();jobAction(j,'fg-start');jobAction(j,'stop');jobAction(j,'term');assert.equal(j.status,'stopped');assert.ok(j.pending);jobAction(j,'bg');assert.equal(j.status,'done');
+ const ps=MEC_FACTORIES['pseudo-filesystems']();assert.match(pseudoRead(ps)[1],/Pid:/);ps.alive=false;assert.match(pseudoRead(ps)[1],/No such file/);ps.file='sys-net';ps.link='down';assert.equal(pseudoRead(ps)[1],'down');
+ const mt=MEC_FACTORIES['mount-errors']();mt.setup='missing';mountTroubleAction(mt,'mount');assert.ok(mt.error&&!mt.mounted);mt.setup='ok';mountTroubleAction(mt,'mount');mountTroubleAction(mt,'open');mountTroubleAction(mt,'unmount');assert.ok(mt.error&&mt.mounted);mountTroubleAction(mt,'close');mountTroubleAction(mt,'unmount');assert.ok(!mt.mounted);
+ const ca=MEC_FACTORIES['page-cache-swap']();for(let i=0;i<4;i++){cacheAction(ca,'alloc');assert.equal(ca.anon+ca.cache+ca.free,8);}assert.equal(ca.swap,1);assert.equal(ca.so,1);cacheAction(ca,'observe');assert.equal(ca.so,0);assert.equal(ca.swap,1);cacheAction(ca,'free');cacheAction(ca,'swapin');assert.equal(ca.si,1);assert.equal(ca.swap,0);assert.equal(ca.anon+ca.cache+ca.free,8);
+ const la=MEC_FACTORIES['load-average']();la.ready='1';la.blocked='6';for(let i=0;i<5;i++)loadTick(la);assert.ok(la.avg[0]>la.avg[1]&&la.avg[1]>la.avg[2]);la.ready='0';la.blocked='0';const before=la.avg[0];loadTick(la);assert.ok(la.avg[0]>0&&la.avg[0]<before);
+ const sc=MEC_FACTORIES['sysctl-parameters']();sysctlAction(sc,'write');assert.equal(sc.active,60);sc.auth='yes';sysctlAction(sc,'write');assert.equal(sc.active,20);sysctlAction(sc,'boot');assert.equal(sc.active,60);sysctlAction(sc,'save');assert.equal(sc.active,60);sysctlAction(sc,'boot');assert.equal(sc.active,20);
+ const sh=MEC_FACTORIES['ssh-session']();assert.equal(sshStages(sh).length,4);sh.host='changed';assert.equal(sshStages(sh).length,2);assert.equal(sshStages(sh).at(-1)[2],false);sh.reach='no';assert.equal(sshStages(sh).length,1);
+ const dc=MEC_FACTORIES['docker-lifecycle']();for(const a of ['pull','create','start','write','stop','start'])dockerAction(dc,a);assert.ok(dc.data&&dc.image);dockerAction(dc,'stop');dockerAction(dc,'rm');assert.ok(!dc.data&&dc.image);dockerAction(dc,'rmi');assert.ok(!dc.image);
+ const em=MEC_FACTORIES['embedded-linux']();assert.ok(embeddedResult(em).ok);em.utils='full';assert.ok(!embeddedResult(em).ok);em.budget='64';assert.ok(embeddedResult(em).ok);
+ 
+ for(const load of ['light','heavy'])for(const io of ['one','two']){
+   const r=resourceFactory(load,io);while(resourceTick(r))assert.ok(r.time<=15);
+   assert.ok(r.jobs.every(j=>j.cpu===0&&j.io===0));assert.equal(r.log.filter(x=>x[1]!=='Inactif').length,load==='light'?4:10);
+   assert.equal(r.log.filter(x=>x[2]!=='Inactif').length,io==='one'?3:5);
+ }
+ const aw=awkResult({hour:'09',service:'all',group:'service'});
+ assert.equal(aw.rows.filter(x=>!x.valid).length,3);assert.equal(aw.groups.web.sum,200);assert.equal(aw.groups.web.n,2);assert.equal(aw.groups.api.sum,300);
+ assert.equal(awkResult({hour:'10',service:'api',group:'hour'}).groups['10:00'].sum,600);
+ assert.match(scriptTrace({mode:'all',missing:'b.txt',policy:'continue'}).at(-1)[1],/statut 1/);
+ assert.ok(scriptTrace({mode:'all',missing:'b.txt',policy:'continue'}).some(x=>x[1]==='c.txt'));
+ assert.ok(!scriptTrace({mode:'all',missing:'b.txt',policy:'stop'}).some(x=>x[1]==='c.txt'));
+ assert.match(scriptTrace({mode:'bad',missing:'none',policy:'continue'}).at(-1)[1],/statut 2/);
+ const fd=advancedFactories['fd-inheritance']();fdAction(fd,'fork');fdAction(fd,'parent-read');fdAction(fd,'child-read');assert.equal(fd.offset,2);fdAction(fd,'parent-close');assert.ok(fd.childOpen);fdAction(fd,'exec');assert.ok(fd.childOpen);
+ const clo=advancedFactories['fd-inheritance']();clo.cloexec=true;fdAction(clo,'fork');fdAction(clo,'exec');assert.equal(clo.childOpen,false);assert.ok(clo.parentOpen);
+ for(const kind of ['ext4','tmpfs']){const m=advancedFactories['mount-persistence']();m.kind=kind;for(const a of ['mount','write','save','reboot'])mountAction(m,a);assert.ok(m.mounted);assert.equal(m.content,kind==='ext4');mountAction(m,'remove');assert.ok(m.mounted);mountAction(m,'reboot');assert.ok(!m.mounted);}
+ const cow=advancedFactories.cow();cowAction(cow,'fork');assert.equal(cow.childPage,cow.parentPage);cowAction(cow,'child-write');assert.equal(cow.pages[cow.parentPage],'A');assert.equal(cow.pages[cow.childPage],'F');assert.equal(cow.copies,1);cowAction(cow,'parent-write');assert.equal(cow.copies,1);cowAction(cow,'exit');assert.equal(Object.keys(cow.pages).length,1);
+ const svc=advancedFactories.services();serviceAction(svc,'enable');assert.equal(svc.status,'inactive');serviceAction(svc,'boot');assert.equal(svc.status,'active');svc.config='bad';serviceAction(svc,'restart');assert.equal(svc.status,'failed');serviceAction(svc,'disable');assert.equal(svc.status,'failed');serviceAction(svc,'boot');assert.equal(svc.status,'inactive');
+
+ assert.equal(privilegeResult('root','instruction').ok,false);
+ assert.equal(privilegeResult('student','protected').ok,false);
+ assert.equal(privilegeResult('root','protected').ok,true);
+ assert.equal(privilegeResult('student','pid').ok,true);
+ assert.equal(expansionResult('variable','none').args.length,2);
+ assert.equal(expansionResult('variable','double').args.length,1);
+ assert.equal(expansionResult('glob','single').args[0],'*.txt');
+ assert.equal(expansionResult('unset','none').args.length,0);
+ assert.equal(expansionResult('unset','double').args.length,1);
+ const race=advancedFactories.synchronization();for(const n of [0,1,0,1,0,1])syncStep(race,n);assert.equal(race.value,1);
+ const safe=advancedFactories.synchronization();safe.mutex=true;for(const n of [0,1,0,1,0,1,1,1])syncStep(safe,n);assert.equal(safe.value,2);
+ const dl=advancedFactories.deadlock();for(const n of [0,1,0,1])deadlockStep(dl,n);assert.ok(circularWait(dl));
+ const ordered=advancedFactories.deadlock();ordered.order='same';for(let i=0;i<6;i++)for(const n of [0,1])deadlockStep(ordered,n);assert.ok(!circularWait(ordered));assert.ok(ordered.threads.every(t=>t.done));
+ assert.ok(resolvePath({path:'link',traverse:true,mounted:true}).ok);
+ assert.match(resolvePath({path:'link',traverse:false,mounted:true}).result,/EACCES/);
+ assert.match(resolvePath({path:'mount',traverse:true,mounted:false}).result,/ENOENT/);
+ assert.ok(resolvePath({path:'mount',traverse:true,mounted:true}).ok);
+ const as=advancedFactories['address-space']();for(const a of ['call','malloc','malloc','free','return'])addressAction(as,a);assert.equal(as.frames.length,0);assert.equal(as.allocations.length,1);
+ assert.equal(virtualizationImpact('container',3,'kernel').filter(Boolean).length,3);
+ assert.equal(virtualizationImpact('vm',3,'kernel').filter(Boolean).length,1);
+ assert.equal(virtualizationImpact('vm',3,'host').filter(Boolean).length,3);
+ assert.equal(Object.keys(observationScenarios).length,4);
+ assert.equal(regexResult({dataset:'status',pattern:'^[45][0-9]{2}$'}).rows.filter(r=>r.match).length,4);
+ assert.equal(regexResult({dataset:'status',pattern:'^2[0-9]{2}$'}).rows.filter(r=>r.match).length,2);
+ assert.equal(regexResult({dataset:'files',pattern:'[.]log$'}).rows.filter(r=>r.match).length,3);
+ assert.equal(regexResult({dataset:'messages',pattern:'^ERROR|^WARN'}).rows.filter(r=>r.match).length,4);
+ assert.equal(boundedRegex('(a+)+'),null);
+ assert.equal(boundedRegex('a{99}'),null);
+ assert.equal(boundedRegex('['),null);
+ assert.equal(boundedRegex(''),null);
+ const logs=logPipeline({filter:'errors',group:'status'});assert.equal(logs.selected,5);assert.equal(logs.rejected,1);assert.equal(logs.groups.reduce((n,g)=>n+g.n,0),5);assert.equal(logs.groups.length,4);
+ assert.equal(logPipeline({filter:'5',group:'client'}).selected,2);
+ const found=findResult({type:'f',pattern:'*.log',large:true});assert.equal(found.matches.length,2);assert.ok(found.matches.every(x=>x.type==='f'&&x.size>10&&x.path.endsWith('.log')));
+ assert.equal(findResult({type:'all',pattern:'all',large:false}).matches.length,10);
+ assert.equal(textTransform({tool:'sed',mode:'first'}).lines[0],'ALERTE disque ERROR');
+ assert.equal(textTransform({tool:'sed',mode:'all'}).lines[0],'ALERTE disque ALERTE');
+ assert.equal(textTransform({tool:'uniq',mode:'raw'}).lines.length,4);
+ assert.equal(textTransform({tool:'uniq',mode:'sort'}).lines.length,2);
+ assert.equal(textTransform({tool:'xargs',mode:'split'}).lines.length,4);
+ assert.equal(textTransform({tool:'xargs',mode:'nul'}).lines.length,3);
+ for(const policy of ['rr','fcfs','sjf'])for(const q of [1,2,3,4]){
+   const s=newScheduler(policy,q);
+   while(scheduleTick(s))assert.ok(s.time<=12);
+   assert.equal(s.time,12);
+   assert.equal(s.history.length,12);
+   for(const j of s.jobs){
+     assert.equal(j.left,0);assert.equal(s.history.filter(pid=>pid===j.pid).length,j.burst);
+     assert.ok(j.start>=j.arrival&&j.end-j.arrival-j.burst>=0);
+   }
+   if(policy==='fcfs')assert.equal(s.history.join(','),'101,101,101,101,102,102,103,103,103,103,103,103');
+ }
+ const rr=newScheduler('rr',2);while(scheduleTick(rr)){};assert.equal(rr.history.join(','),'101,101,102,102,103,103,101,101,103,103,103,103');
+ const life=newLifecycle();assert.ok(lifecycleAction(life,'fork'));assert.equal(life.child.pid,201);
+ lifecycleAction(life,'exec');assert.equal(life.child.pid,201);assert.equal(life.child.program,'grep');
+ lifecycleAction(life,'stop');assert.equal(life.child.status,'STOPPED');lifecycleAction(life,'continue');assert.equal(life.child.status,'READY');
+ lifecycleAction(life,'exit');assert.equal(life.child.status,'ZOMBIE');lifecycleAction(life,'wait');assert.equal(life.child,null);assert.ok(life.waited);
+ const wait=newLifecycle();lifecycleAction(wait,'fork');lifecycleAction(wait,'wait');assert.equal(wait.parent,'WAITING');lifecycleAction(wait,'exit');assert.equal(wait.parent,'RUNNING');assert.ok(wait.waited);
+ const f=newFilesystem();for(const a of ['hard','sym','open','write','unlink'])fsAction(f,a);
+ assert.equal(f.entries['rapport.txt'],undefined);assert.equal(f.entries['copie.txt'].inode,41);assert.equal(f.entries.raccourci.target,'rapport.txt');assert.equal(f.nodes[41].text,'rapport modifié via copie.txt');
+ fsAction(f,'unlinkhard');assert.ok(f.nodes[41]);fsAction(f,'close');assert.equal(f.nodes[41],undefined);
+ assert.equal(maskedMode('666','022'),'644');assert.equal(maskedMode('777','022'),'755');assert.equal(maskedMode('666','137'),'640');
+ assert.equal(permissionAllowed('754','group','dir','write'),false);assert.equal(permissionAllowed('730','group','dir','write'),true);
+ assert.equal(permissionAllowed('740','owner','file','write'),true);assert.equal(permissionAllowed('740','group','file','execute'),false);
+ for(const policy of ['fifo','lru']){
+   const m=newMemory(policy,3);for(const p of [0,1,2,0,3,0])assert.ok(accessPage(m,p*256+42));
+   assert.equal(m.faults,policy==='fifo'?5:4);assert.equal(m.hits,policy==='fifo'?1:2);
+   assert.equal(m.last.physical,m.last.frame*256+42);assert.equal(m.last.offset,42);
+   assert.equal(accessPage(m,2048),false);assert.equal(m.time,6);
+ }
+ assert.equal(pipeScenario('pipeline').terminal,'2');
+ assert.equal(pipeScenario('input').fd0,'journal.txt');assert.equal(pipeScenario('input').terminal,'4');
+ assert.equal(pipeScenario('error-only').fd2,'rapport.txt');assert.match(pipeScenario('error-only').file,/introuvable/);assert.doesNotMatch(pipeScenario('error-only').terminal,/introuvable/);
+ assert.equal(pipeScenario('redirect').fd2,'rapport.txt');assert.equal(pipeScenario('reverse').fd2,'terminal');
+ assert.match(pipeScenario('reverse').terminal,/introuvable/);assert.doesNotMatch(pipeScenario('reverse').file,/introuvable/);
+ assert.ok(pipeScenario('append','ancien').file.startsWith('ancien'));
+ assert.ok(!pipeScenario('redirect','ancien').file.includes('ancien'));
+ assert.equal(architectureSteps({mode:'boot'}).length,5);
+ assert.equal(architectureSteps({mode:'call',operation:'pid'})[1][1],'getpid()');
+ for(const a of [{mode:'boot'},{mode:'call',operation:'read'},{mode:'call',operation:'write'},{mode:'call',operation:'pid'}]){
+  const steps=architectureSteps(a);
+  assert.equal(steps.length,5);
+  for(const [name,summary,detail] of steps){assert.ok(name&&summary&&detail.length>summary.length);assert.notEqual(summary,detail);}
+ }
+ `,ctx);
+});
+
+check('Phase 3: 44 discovery guides and challenges, 7 cross-domain missions and progress invariants',()=>{
+ const ctx={window:{},assert,save:()=>{},state:{simExplored:new Set(),simValidated:new Set(),missionDone:new Set()}};
+ for(const file of ['mechanisms','advanced','index','pedagogy','missions'])runInNewContext(read('courses/linux/simulators/'+file+'.js'),ctx);
+ runInNewContext(`
+ assert.deepEqual(JSON.stringify(Object.keys(SIM_GUIDES).sort()),JSON.stringify(SIMULATORS.map(x=>x.id).sort()));
+ const prompts=new Set();
+ for(const [id,g] of Object.entries(SIM_GUIDES)){
+   assert.equal(g.length,6);assert.ok(g[0].length>40&&g[1].length>30&&g[2].length>20&&g[5].length>20);
+   assert.equal(new Set(g[3]).size,3);assert.ok(g[4]>=0&&g[4]<3);
+   assert.ok(!prompts.has(g[2]));prompts.add(g[2]);
+   assert.equal(challengeAnswer(id,-1),false);
+   assert.equal(challengeAnswer(id,(g[4]+1)%3),false);assert.equal(state.simValidated.has(id),false);
+   assert.equal(challengeAnswer(id,g[4]),true);assert.equal(state.simValidated.has(id),false);
+   assert.equal(challengeAnswer(id,g[4]),false);assert.equal(challengeNext(id),true);
+   assert.equal(challengeNext(id),false);
+   const t=SIM_TRANSFER[id];assert.equal(t.length,4);assert.equal(t[1].length,3);assert.ok(t[1][t[2]]&&t[3].length>20);
+   assert.equal(challengeAnswer(id,(t[2]+1)%3),false);assert.equal(state.simValidated.has(id),false);
+   assert.equal(challengeAnswer(id,t[2]),true);assert.ok(state.simValidated.has(id)&&state.simExplored.has(id));
+ }
+ assert.equal(state.simValidated.size,44);
+ assert.equal(Object.keys(SIM_TRANSFER).length,44);
+ for(let part=1;part<=7;part++){const p=simDomainProgress(part);assert.equal(p.total,p.validated);assert.equal(p.total,p.explored);}
+ delete challengeRuns.architecture;restoreChallengeRuns({architecture:{stage:1,choice:SIM_TRANSFER.architecture[2],ok:false},bogus:{stage:1}});
+ assert.equal(challengeRuns.architecture.ok,true);assert.equal(challengeRuns.bogus,undefined);
+ restoreChallengeRuns({architecture:{stage:9}});assert.equal(challengeRuns.architecture.stage,1);
+ assert.equal(DIAGNOSTIC_MISSIONS.length,7);
+ assert.equal(new Set(DIAGNOSTIC_MISSIONS.map(m=>m.id)).size,7);
+ const parts=new Set();
+ for(const m of DIAGNOSTIC_MISSIONS){
+   assert.equal(m.steps.length,3);assert.ok(m.result.length>60);
+   const domain=new Set(m.steps.map(s=>SIMULATORS.find(x=>x.id===s[0]).part));assert.ok(domain.size>=2);for(const d of domain)parts.add(d);
+   for(const [i,s] of m.steps.entries()){
+     assert.ok(s[2].length>20&&s[3].length>20);
+     assert.equal(s[4].length,3);assert.ok(s[4].every(a=>a.length===2&&a[1].length>20));
+     assert.equal(missionRun(m.id).step,i);
+     assert.equal(missionNext(m.id),false);
+     assert.equal(missionAnswer(m.id,-1),false);
+     assert.equal(missionAnswer(m.id,(s[5]+1)%3),false);
+     assert.equal(missionNext(m.id),false);
+     assert.equal(missionAnswer(m.id,s[5]),true);
+     assert.equal(missionAnswer(m.id,(s[5]+1)%3),false); // verrouille la décision confirmée
+     assert.equal(missionNext(m.id),true);
+   }
+   assert.equal(missionRun(m.id).finished,true);assert.ok(state.missionDone.has(m.id));assert.equal(missionNext(m.id),false);
+ }
+ assert.equal(parts.size,7);assert.equal(state.missionDone.size,7);
+ `,ctx);
+ const meta=JSON.parse(read('courses/linux/course.json'));
+ assert.equal(meta.diagnosticMissionCount,7);assert.equal(meta.simulatorChallengeCount,44);assert.equal(meta.simulatorChallengeQuestionCount,88);
+});
+
+check('Phase 3: verify the expected outcome of each challenge against independent model states',()=>{
+ const ctx={window:{},assert,state:{simMode:'experiment',simExplored:new Set(),simValidated:new Set()},esc:s=>String(s??'')};
+ for(const file of ['mechanisms','advanced','index','pedagogy'])runInNewContext(read('courses/linux/simulators/'+file+'.js'),ctx);
+ runInNewContext(`
+ const verified=new Set();
+ const answer=(id,actual,expected)=>{assert.equal(actual,expected,id);const g=SIM_GUIDES[id];assert.ok(g[3][g[4]].includes(String(expected)),id+' expected answer text: '+g[3][g[4]]);verified.add(id);};
+ const outcome=(id,actual,expected)=>{assert.deepEqual(actual,expected,id);verified.add(id);};
+ answer('architecture',architectureSteps({mode:'call',operation:'read'})[2][0],'Entrée noyau');
+ const rs=resourceFactory('light','one');resourceTick(rs);outcome('resources',rs.log[0].slice(1,3),['Application A','Application B']);
+ outcome('privileges',privilegeResult('root','instruction').ok,false);
+ answer('unix-composition',unixComposition(MEC_FACTORIES['unix-composition']()).groups.length,3);
+ answer('pipes',pipeScenario('reverse').fd2,'terminal');
+ answer('regex',regexResult({dataset:'status',pattern:'^2[0-9]{2}$'}).rows.filter(r=>r.match).length,2);
+ answer('log-analysis',logPipeline({filter:'errors',group:'status'}).selected,5);
+ answer('find-files',findResult({type:'f',pattern:'*.log',large:true}).matches.length,2);
+ answer('text-tools',textTransform({tool:'xargs',mode:'nul'}).lines.length,3);
+ const aw=awkResult({hour:'09',service:'all',group:'service'}).groups.web;answer('awk-aggregate',aw.sum/aw.n,100);
+ const c=cutCount({delim:'semi',field:'1',only:'yes'});answer('cut-wc',c.bytes-c.chars,1);
+ // shell pipeline : false returns 1, true returns 0, pipefail picks last nonzero; view must match.
+ simState.shell={exported:true,quoted:true,pipefail:true,ran:true};outcome('shell',shellView().includes('1 (échec)'),true);
+ answer('shell-expansion',expansionResult('variable','double').args.length,1);
+ const sf=scriptTrace({mode:'all',missing:'b.txt',policy:'continue'});outcome('script-flow',[sf.some(x=>x[1]==='c.txt'),sf.at(-1)[0]],[true,'exit 1']);
+ answer('bash-loops',loopTrace({kind:'until',limit:'3',increment:'yes'}).rows.at(-1)[1],4);
+ const dbg=debugTrace({event:'int',trace:'yes',trap:'yes'});outcome('bash-debug',[dbg.status,dbg.cleaned],[130,true]);
+ answer('cron-planner',cronSchedule(MEC_FACTORIES['cron-planner']()).length,20);
+ const sc=newScheduler('rr',1);while(scheduleTick(sc)){}answer('process',sc.jobs[1].start-sc.jobs[1].arrival,0);
+ const lc=newLifecycle();for(const a of ['fork','exec','exit'])lifecycleAction(lc,a);answer('lifecycle',lc.child.status,'ZOMBIE');
+ const sy=advancedFactories.synchronization();for(const i of [0,1,0,1,0,1])syncStep(sy,i);answer('synchronization',sy.value,1);
+ const dl=advancedFactories.deadlock();dl.order='same';for(let i=0;i<6;i++)for(const t of [0,1])deadlockStep(dl,t);outcome('deadlock',dl.threads.every(t=>t.done),true);
+ const fd=advancedFactories['fd-inheritance']();for(const a of ['fork','parent-read','child-read'])fdAction(fd,a);outcome('fd-inheritance',[fd.offset,fd.log.at(-1).includes('→ B')],[2,true]);
+ outcome('strace-reading',traceCalls({result:'denied',filter:'all'}).some(row=>row[1].includes('-1 EACCES')),true);
+ const job=MEC_FACTORIES['job-control']();for(const a of ['fg-start','stop','bg'])jobAction(job,a);outcome('job-control',[job.status,job.place],['running','bg']);
+ const fs=newFilesystem();for(const a of ['hard','sym','unlink'])fsAction(fs,a);outcome('filesystem',[fs.entries['copie.txt'].inode,Boolean(fs.entries[fs.entries.raccourci.target])],[41,false]);
+ outcome('permissions',[maskedMode('666','027'),maskedMode('777','027')],['640','750']);
+ outcome('paths',resolvePath({path:'link',traverse:false,mounted:true}).result.startsWith('EACCES'),true);
+ const mp=advancedFactories['mount-persistence']();mp.kind='tmpfs';for(const a of ['mount','write','save','reboot'])mountAction(mp,a);outcome('mount-persistence',[mp.mounted,mp.content],[true,false]);
+ outcome('pseudo-filesystems',pseudoRead({file:'proc-fd',alive:false,activity:'idle'})[1].includes('No such file'),true);
+ const mt=MEC_FACTORIES['mount-errors']();for(const a of ['mount','open','unmount'])mountTroubleAction(mt,a);outcome('mount-errors',mt.msg.startsWith('EBUSY'),true);
+ const mm=newMemory('lru',3);for(const n of [0,1,2,0,3,0])accessPage(mm,n*256);answer('memory',mm.faults,4);
+ const as=advancedFactories['address-space']();for(const a of ['call','malloc','malloc','free','return'])addressAction(as,a);outcome('address-space',[as.frames.length,as.allocations.length*4],[0,4]);
+ outcome('observatory',Object.values(observationScenarios)[2].answer,'io');
+ const cow=advancedFactories.cow();for(const a of ['fork','child-write','parent-write'])cowAction(cow,a);answer('cow',cow.copies,1);
+ const ca=MEC_FACTORIES['page-cache-swap']();for(let i=0;i<4;i++)cacheAction(ca,'alloc');cacheAction(ca,'observe');outcome('page-cache-swap',[ca.swap,ca.so],[1,0]);
+ const la=MEC_FACTORIES['load-average']();la.ready='1';la.blocked='6';for(let i=0;i<5;i++)loadTick(la);outcome('load-average',[Math.round(la.avg[0]),la.log.at(-1)[3]],[7,25]);
+ const sys=MEC_FACTORIES['sysctl-parameters']();sys.auth='yes';sysctlAction(sys,'write');sysctlAction(sys,'boot');answer('sysctl-parameters',sys.active,60);
+ outcome('network',networkStages[networkStages.findIndex(x=>x[0]==='ROUTAGE')+1][0],'INTERFACE');
+ simState.containers={namespace:false,limited:true,selected:'A'};outcome('containers',containerView().includes('PID 4201')&&containerView().includes('50%'),true);
+ answer('virtualization',virtualizationImpact('vm',3,'kernel').filter(Boolean).length,1);
+ const svc=advancedFactories.services();serviceAction(svc,'enable');svc.config='bad';serviceAction(svc,'boot');outcome('services',[svc.status,svc.enabled],['failed',true]);
+ const ssh=MEC_FACTORIES['ssh-session']();ssh.host='changed';outcome('ssh-session',sshStages(ssh).at(-1)[0],'Identité du serveur');
+ const dc=MEC_FACTORIES['docker-lifecycle']();for(const a of ['pull','create','start','write','stop','rm'])dockerAction(dc,a);outcome('docker-lifecycle',[dc.image,dc.data,dc.status],[true,false,'absent']);
+ const em=MEC_FACTORIES['embedded-linux']();const small=embeddedResult(em).ok;em.utils='full';outcome('embedded-linux',[small,embeddedResult(em).ok],[true,false]);
+ assert.equal(verified.size,44);
+ `,ctx);
 });

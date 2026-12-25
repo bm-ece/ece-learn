@@ -14,6 +14,7 @@
     "labs": "courses/linux/labs/data.js",
     "terminal": "courses/linux/terminal/fs.js",
     "simulators": "courses/linux/simulators/index.js",
+    "simulatorSupplement": "courses/linux/simulators/advanced.js",
     "concepts": "courses/linux/concepts/data.js",
     "practice": "courses/linux/practice/data.js",
     "practiceSupplement": [
@@ -24,7 +25,9 @@
       "courses/linux/practice/p5.js",
       "courses/linux/practice/p6.js",
       "courses/linux/practice/p7.js"
-    ]
+    ],
+    "simulatorPedagogy": "courses/linux/simulators/pedagogy.js",
+    "diagnosticMissions": "courses/linux/simulators/missions.js"
   },
   "note": "Metadonnees structurees et syllabus de reference ; catalogue actif js/catalog.js. Identifiants et progression Linux preserves.",
   "syllabus": "courses/linux/syllabus/syllabus.json",
@@ -36,5 +39,9 @@
   "practiceTarget": 490,
   "totalLearningCards": 121,
   "alignmentCount": 79,
-  "conceptDetailsCount": 42
+  "conceptDetailsCount": 42,
+  "simulatorCount": 44,
+  "diagnosticMissionCount": 7,
+  "simulatorChallengeCount": 44,
+  "simulatorChallengeQuestionCount": 88
 }
