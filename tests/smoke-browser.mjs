@@ -431,6 +431,181 @@ try {
     await page.locator('[data-labreset="1"]').click();
     assert.equal(await page.evaluate(() => labSteps[1]), 0, `${label}: lab reset restores first step`);
     assert.match(await page.locator('#app').innerText(), /Étape 1 sur 4/, `${label}: lab reset visible`);
+    // Phase 4 : les sept ateliers sont indépendants du terminal libre et des missions guidées.
+    const freeBefore=await page.evaluate(()=>JSON.stringify(state.fs));
+    const xpBefore=await page.evaluate(()=>window.ECE_PROGRESS.summary(state,COMMANDS.length).xp);
+    await page.goto(base+'linux/?view=labs');
+    assert.equal(await page.locator('[data-labproject]').count(),7);
+    // Pistes partagées : mêmes séparateurs, titres de section et boutons par rangée.
+    const verifyLabAlignment=async()=>{
+      const cards=await page.locator('.lab-cards > article').evaluateAll(elements=>elements.map(card=>{
+        const r=card.getBoundingClientRect(),pos=el=>el.getBoundingClientRect();
+        const sections=[...card.querySelectorAll('.lab-card-actions > div')];
+        return {top:r.top,bottom:r.bottom,tag:pos(card.querySelector('.tag')).top,
+          title:pos(card.querySelector('h3')).top,
+          positions:sections.flatMap(section=>{
+            const button=pos(section.querySelector('button'));
+            return [pos(section).top,pos(section.querySelector('strong')).top,pos(section.querySelector('h4')).top,pos(section.querySelector('p')).top,button.top,button.bottom];
+          }),
+          contained:sections.every(section=>{const b=pos(section.querySelector('button'));return b.left>=r.left&&b.right<=r.right+1&&b.bottom<r.bottom}),
+          overflow:card.scrollWidth>card.clientWidth+1};
+      }));
+      assert.equal(cards.length,7);
+      const rows=new Map();
+      for(const c of cards){
+        const row=[...rows.keys()].find(top=>Math.abs(top-c.top)<1)??c.top;
+        if(!rows.has(row))rows.set(row,[]);
+        rows.get(row).push(c);
+        assert.ok(c.contained&&!c.overflow,label+': lab card content stays inside');
+      }
+      for(const row of rows.values())for(const c of row){
+        for(const key of ['bottom','tag','title'])assert.ok(Math.abs(c[key]-row[0][key])<=1,label+': lab aligned '+key);
+        for(const [i,y] of c.positions.entries())assert.ok(Math.abs(y-row[0].positions[i])<=1,label+': lab aligned section/button '+i);
+      }
+      return Math.max(...[...rows.values()].map(row=>row.length));
+    };
+    assert.equal(await page.locator('.lab-level-summary [role=progressbar]').count(),3);
+    assert.deepEqual(await page.locator('.lab-level-summary [role=progressbar]').evaluateAll(els=>els.map(e=>Number(e.getAttribute('aria-valuemax')))),[7,7,14]);
+    assert.deepEqual(await page.locator('.lab-level-summary [role=progressbar]').evaluateAll(els=>els.map(e=>Number(e.getAttribute('aria-valuenow')))),await page.evaluate(()=>[state.labDone.size,state.labProjectDone.size,state.labCaseDone.size]));
+    assert.equal(await page.locator('.lab-cards [data-case-domain]').count(),7);
+    await page.locator('#lab-domain').selectOption('3');
+    assert.equal(await page.locator('.lab-cards > article').count(),1);
+    assert.equal(new URL(page.url()).searchParams.get('domaine'),'3');
+    await page.reload();
+    assert.equal(await page.locator('#lab-domain').inputValue(),'3');
+    const focused=await page.locator('.lab-cards-focused').evaluate(el=>{
+      const card=el.querySelector('article'),r=card.getBoundingClientRect(),grid=el.getBoundingClientRect();
+      const rects=[...card.querySelectorAll('.lab-card-actions > div')].map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,bottom:r.bottom,width:r.width}});
+      return {width:r.width,available:grid.width,rects,overflow:el.scrollWidth>el.clientWidth+1};
+    });
+    assert.ok(Math.abs(focused.width-focused.available)<=1&&!focused.overflow,label+': single domain fills available width');
+    if(label==='desktop'){
+      assert.ok(focused.rects.every(r=>Math.abs(r.y-focused.rects[0].y)<=1&&Math.abs(r.bottom-focused.rects[0].bottom)<=1));
+      assert.ok(focused.rects[1].x>focused.rects[0].x);
+    }else assert.ok(focused.rects[1].y>focused.rects[0].y&&Math.abs(focused.rects[1].x-focused.rects[0].x)<=1);
+    await page.locator('.lab-cards [data-case-domain="3"]').click();
+    assert.equal(await page.locator('[data-labcase]').count(),2);
+    assert.equal(await page.locator('#case-domain').count(),0);
+    assert.equal(await page.locator('#lab-domain').count(),0);
+    assert.match(await page.locator('.lab-activity-hero .eyebrow').innerText(),/P3 · DIAGNOSTICS AUTONOMES/);
+    await page.locator('.lab-navigation [data-lab="2"]').click();
+    assert.match(await page.locator('.lab-activity-hero .eyebrow').innerText(),/P3 · LABORATOIRE GUIDÉ/);
+    // Les sept missions ont déjà été réussies par la recette : rouvrir une étape pour tester l’indice.
+    await page.locator('[data-labreset]').click();
+    assert.equal(await page.locator('.lab-assistance > summary').count(),1);
+    await page.locator('.lab-assistance > summary').click();
+    assert.equal(await page.locator('.lab-assistance[open]').count(),1);
+    await page.locator('.lab-navigation [data-labproject="2"]').click();
+    assert.match(await page.locator('.lab-activity-hero .eyebrow').innerText(),/P3 · ATELIER D’APPLICATION/);
+    assert.equal(await page.locator('.lab-assistance > summary').count(),1);
+    await page.locator('.lab-navigation [data-case-domain="3"]').click();
+    assert.equal(await page.locator('[data-labcase]').count(),2);
+    await page.getByRole('button',{name:'← Laboratoires Linux'}).click();
+    assert.equal(await page.locator('#lab-domain').inputValue(),'3');
+    await page.locator('#lab-domain').selectOption('0');
+    assert.equal(await page.locator('.lab-cards > article').count(),7);
+    assert.ok(await verifyLabAlignment()>=(label==='desktop'?2:1));
+    if(label==='desktop'){
+      await page.setViewportSize({width:1920,height:1080});
+      assert.ok(await verifyLabAlignment()>=4);
+      await page.setViewportSize({width:1652,height:872});
+      assert.ok(await verifyLabAlignment()>=4);
+      await page.setViewportSize(viewport);
+    }
+
+    for(let i=0;i<7;i++){
+      await page.goto(base+'linux/?view=labproject&lab='+(i+1));
+      assert.equal(await page.evaluate(()=>state.view),'labproject');
+      await page.locator('[data-project-reset]').click();
+      await page.locator('#labprojectcmd').fill('echo "fabricated proof"');
+      await page.locator('#labprojectcmd').press('Enter');
+      assert.equal(await page.evaluate(i=>projectRun(i).step,i),0);
+      assert.ok(await page.locator('.lab-workshop').evaluate(el=>el.scrollWidth<=el.clientWidth+1),label+': atelier fits viewport');
+      const p=await page.evaluate(i=>({commands:LAB_PROJECTS[i].steps.map(s=>s[3]),correct:LAB_PROJECTS[i].correct}),i);
+      for(const [j,c] of p.commands.entries()){
+        await page.locator('#labprojectcmd').fill(c);
+        await page.locator('#labprojectform button').click();
+        assert.equal(await page.evaluate(i=>projectRun(i).step,i),j+1,label+': P'+(i+1)+' '+c);
+        if(j===0){
+          await page.reload();
+          assert.equal(await page.evaluate(i=>projectRun(i).step,i),1);
+        }
+      }
+      await page.locator('[data-project-answer="'+((p.correct+1)%3)+'"]').click();
+      assert.equal(await page.evaluate(i=>state.labProjectDone.has(i),i),false);
+      await page.locator('[data-project-answer="'+p.correct+'"]').click();
+      assert.match(await page.locator('#app').innerText(),/Atelier réussi/);
+      await page.reload();
+      assert.equal(await page.evaluate(i=>state.labProjectDone.has(i),i),true);
+      assert.equal(await page.evaluate(()=>JSON.stringify(state.fs)),freeBefore);
+    }
+    assert.equal(await page.evaluate(()=>window.ECE_PROGRESS.summary(state,COMMANDS.length).xp),xpBefore);
+    await page.goto(base+'linux/?view=progress');
+    assert.match(await page.locator('#app').innerText(),/7\/7 ateliers réussis/);
+    await page.goto(base+'linux/?view=labproject&lab=8');
+    assert.equal(await page.evaluate(()=>state.view),'home');
+    // Phase 4.2 : catalogue, 14 diagnostics autonomes, restitution et isolation.
+    await page.goto(base+'linux/?view=labcases');
+    // L’ancien catalogue global renvoie aux sept domaines ; chacun possède sa page sans filtre.
+    assert.equal(await page.locator('.lab-cards > article').count(),7);
+    for(let part=1;part<=7;part++){
+      await page.goto(base+'linux/?view=labcases&domaine='+part);
+      assert.equal(await page.locator('[data-labcase]').count(),2);
+      assert.equal(await page.locator('select').count(),0);
+      assert.match(await page.locator('.lab-activity-hero .eyebrow').innerText(),new RegExp('P'+part+' · DIAGNOSTICS AUTONOMES'));
+      assert.match(await page.locator('.lab-activity-hero').innerText(),/Objectif :/);
+      assert.equal(await page.locator('.lab-navigation [data-lab="'+(part-1)+'"]').count(),1);
+      assert.equal(await page.locator('.lab-navigation [data-labproject="'+(part-1)+'"]').count(),1);
+    }
+    await page.reload();assert.equal(await page.locator('[data-labcase]').count(),2);
+    const cases=await page.evaluate(()=>LAB_CASES.map(c=>({id:c.id,goals:c.goals,script:c.script,answers:c.conclusions.map(q=>q.correct)})));
+    for(const c of cases){
+      await page.goto(base+'linux/?view=labcase&case='+c.id);
+      assert.equal(await page.evaluate(()=>state.view),'labcase');
+      assert.ok(await page.locator('.lab-workshop').evaluate(el=>el.scrollWidth<=el.clientWidth+1),label+': case fits viewport');
+      assert.equal(await page.locator('[data-case-answer]').first().isDisabled(),true);
+      await page.locator('[data-case-hint="0"] > summary').click();
+      await page.waitForFunction(()=>caseRun(state.labCase).hints.includes(0));
+      assert.equal(await page.locator('#case-hint-count').innerText(),'1');
+      await page.locator('[data-case-hint="0"] > summary').click();
+      await page.locator('[data-case-hint="0"] > summary').click();
+      assert.equal(await page.evaluate(()=>caseRun(state.labCase).hints.length),1);
+      await page.reload();
+      assert.equal(await page.locator('#case-hint-count').innerText(),'1');
+      await page.locator('#case-cmd').fill('echo preuve inventée');await page.locator('#case-cmd').press('Enter');
+      assert.equal(await page.evaluate(()=>Object.keys(caseRun(state.labCase).evidence).length),0);
+      // L'ordre inverse vérifie l'autonomie réelle et la deuxième commande vérifie une variante.
+      for(const [i,g] of [...c.goals.entries()].reverse()){
+        if(g.script){
+          await page.locator('#case-script').fill('echo OK');
+          await page.locator('[data-case-script]').click();
+          assert.equal(await page.evaluate(()=>caseRun(state.labCase).scriptResult.passed),false);
+          await page.locator('#case-script').fill(c.script.reference);
+          await page.locator('[data-case-script]').click();
+          assert.equal(await page.evaluate(()=>caseRun(state.labCase).scriptResult.passed),true);
+        }else{
+          await page.locator('#case-cmd').fill(g.commands[1]);
+          await page.locator('#case-cmd').press('Enter');
+          assert.ok(await page.evaluate(i=>!!caseRun(state.labCase).evidence[i],i),label+': '+c.id+' proof '+i);
+        }
+      }
+      await page.locator('#case-note').fill('Hypothèse à vérifier sur un système réel.');
+      await page.reload();assert.equal(await page.locator('#case-note').inputValue(),'Hypothèse à vérifier sur un système réel.');
+      assert.equal(await page.evaluate(()=>Object.keys(caseRun(state.labCase).evidence).length),3);
+      for(const [j,answer] of c.answers.entries()){
+        await page.locator('[data-case-question="'+j+'"][data-case-answer="'+((answer+1)%3)+'"]').click();
+        assert.equal(await page.evaluate(()=>state.labCaseDone.has(state.labCase)),false);
+        await page.locator('[data-case-question="'+j+'"][data-case-answer="'+answer+'"]').click();
+      }
+      assert.match(await page.locator('#app').innerText(),/Diagnostic réussi/);
+      assert.equal(await page.evaluate(()=>JSON.stringify(state.fs)),freeBefore);
+    }
+    await page.goto(base+'linux/?view=progress');
+    assert.equal(await page.locator('[aria-label="Diagnostics autonomes réussis"]').getAttribute('aria-valuenow'),'14');
+    assert.equal(await page.evaluate(()=>window.ECE_PROGRESS.summary(state,COMMANDS.length).xp),xpBefore);
+    await page.goto(base+'linux/?view=labcase&case=invalid');
+    assert.equal(await page.evaluate(()=>state.view),'home');
+    assert.deepEqual(errors, [], label+': diagnostics JavaScript errors');
     // Terminal : exécution, erreur, historique et conservation des fichiers fictifs.
     await page.evaluate(() => goto('terminal'));
     await page.locator('#cmd').fill('pwd');
