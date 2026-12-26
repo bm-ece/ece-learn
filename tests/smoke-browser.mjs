@@ -991,12 +991,12 @@ try {
     await progressPage.locator('[data-practice-submit]').click();
     assert.match(await progressPage.locator('.practice-card').innerText(),/À revoir/);
     await progressPage.locator('[data-practice-next]').click();
-    assert.equal(await progressPage.evaluate(()=>state.revisionRecords[fixture.id].due),await progressPage.evaluate(()=>window.ECE_REVISION.addDays(window.ECE_REVISION.day(new Date()),1)));
+    assert.equal(await progressPage.evaluate(id=>state.revisionRecords[id].due,fixture.id),await progressPage.evaluate(()=>window.ECE_REVISION.addDays(window.ECE_REVISION.day(new Date()),1)));
     await progressPage.locator('[data-practice-new]').click();
     await progressPage.locator('[data-practice-mode="exam"]').click();
     await progressPage.locator('#practice-part').selectOption('1');await progressPage.locator('#practice-duration').selectOption('15');await progressPage.locator('[data-practice-start]').click();
     const deadline=await progressPage.evaluate(()=>practiceState.session.deadline);
-    await progressPage.reload();assert.equal(await progressPage.evaluate(()=>practiceState.session.deadline),deadline);
+    await progressPage.reload();assert.equal(await progressPage.evaluate(()=>practiceState.session.deadline),deadline);assert.equal(await progressPage.evaluate(()=>practiceState.duration),15);
     const countBefore=await progressPage.evaluate(()=>{practiceState.session.deadline=Date.now()-1;save();return state.practiceHistory.length});
     await progressPage.reload();assert.equal(await progressPage.evaluate(()=>state.practiceHistory.length),countBefore+1);
     await progressPage.reload();assert.equal(await progressPage.evaluate(()=>state.practiceHistory.length),countBefore+1,'expired exam counted once');
