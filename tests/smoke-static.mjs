@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { Script, runInNewContext } from 'node:vm';
 import { spawnSync } from 'node:child_process';
 
@@ -19,7 +19,7 @@ function check(name, fn) {
 
 check('All referenced local JavaScript files exist and parse', () => {
   const scripts = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>\s*<\/script>/g)].map(match => match[1].replace(/^\.\.\//, '').split('?')[0]);
-  assert.deepEqual(scripts, ['courses/linux/lessons/data.js', 'courses/linux/concepts/data.js', ...practiceFiles, 'courses/linux/labs/data.js', 'courses/linux/terminal/fs.js', 'courses/linux/simulators/mechanisms.js', 'courses/linux/simulators/advanced.js', 'courses/linux/simulators/index.js', 'courses/linux/simulators/pedagogy.js', 'courses/linux/simulators/missions.js', 'js/routing.js', 'js/storage.js', 'js/progress.js', 'components/navigation.js', 'components/lesson.js', 'components/quiz.js', 'courses/linux/terminal/engine.js', 'courses/linux/labs/projects.js', 'courses/linux/labs/engine.js', 'courses/linux/labs/cases-data.js', 'courses/linux/labs/cases.js', 'courses/linux/terminal/bash.js', 'components/enrichment.js', 'js/app.js'], 'Unexpected script loading sequence');
+  assert.deepEqual(scripts, ['courses/linux/lessons/data.js', 'courses/linux/concepts/data.js', ...practiceFiles, 'courses/linux/labs/data.js', 'courses/linux/terminal/fs.js', 'courses/linux/simulators/mechanisms.js', 'courses/linux/simulators/advanced.js', 'courses/linux/simulators/index.js', 'courses/linux/simulators/pedagogy.js', 'courses/linux/simulators/missions.js', 'js/routing.js', 'js/storage.js', 'js/progress.js', 'js/revision.js', 'components/navigation.js', 'components/lesson.js', 'components/quiz.js', 'courses/linux/terminal/engine.js', 'courses/linux/labs/projects.js', 'courses/linux/labs/engine.js', 'courses/linux/labs/cases-data.js', 'courses/linux/labs/cases.js', 'courses/linux/terminal/bash.js', 'components/enrichment.js', 'js/app.js'], 'Unexpected script loading sequence');
   for (const path of scripts) {
     assert.ok(!path.startsWith('/') && !path.includes('..'), 'Unsafe script path');
     assert.ok(existsSync(new URL('../' + path, import.meta.url)), 'Missing script: ' + path);
@@ -27,11 +27,11 @@ check('All referenced local JavaScript files exist and parse', () => {
   }
 });
 check('HTML loads the stylesheet and application exactly once', () => {
-  assert.equal(html.includes('href="../css/styles.css?v=phase4-20261225-harmonie"'), true);
-  assert.equal(html.includes('src="../js/app.js?v=phase4-20261225-harmonie"'), true);
-  assert.equal((html.match(/<script\b/g) || []).length, 31);
+  assert.equal(html.includes('href="../css/styles.css?v=bash-20261226-atelier"'), true);
+  assert.equal(html.includes('src="../js/app.js?v=bash-20261226-atelier"'), true);
+  assert.equal((html.match(/<script\b/g) || []).length, 32);
   assert.equal((html.match(/<style\b/g) || []).length, 0);
-  assert.equal((html.match(/<\/script>/g) || []).length, 31);
+  assert.equal((html.match(/<\/script>/g) || []).length, 32);
 });
 check('Stylesheet and branding assets exist', () => {
   assert.match(css, /@import url\('\.\/tokens\.css'\)/);
@@ -98,6 +98,73 @@ check('Interactive entry points remain present', () => {
   assert.match(app, /\brender\(\);/);
 });
 
+check('Terminal tree is hierarchical, escaped and read-only; command mutations are reflected', () => {
+  const context={window:{},LABS:undefined,esc:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),TextEncoder};
+  runInNewContext(read('courses/linux/terminal/fs.js'),context);
+  context.window.ECE_LINUX_LABS=Array.from({length:7},()=>({}));
+  runInNewContext('const state={fs:window.ECE_LINUX_INITIAL_FS,cwd:"/home/student"};'+read('courses/linux/terminal/engine.js'),context);
+  const original=runInNewContext('JSON.stringify(state)',context);
+  const initial=runInNewContext('terminalTreeView()',context);
+  assert.match(initial,/data-fs-toggle="\/home\/student"[^>]+aria-current="location"/);
+  assert.match(initial,/title="\/etc\/passwd"/);
+  assert.equal(runInNewContext('JSON.stringify(state)',context),original);
+  runInNewContext('terminalTreeOpen.delete("/etc");execute("pwd")',context);
+  assert.match(runInNewContext('terminalTreeView()',context),/data-fs-toggle="\/etc" aria-expanded="false"/);
+  runInNewContext('execute("cd /var/log");execute("mkdir -p /tmp/audit");execute("touch /tmp/audit/<test>")',context);
+  const changed=runInNewContext('terminalTreeView()',context);
+  assert.match(changed,/data-fs-toggle="\/var\/log"[^>]+aria-current="location"/);
+  assert.match(changed,/data-fs-toggle="\/tmp\/audit" aria-expanded="true"/);
+  assert.match(changed,/data-fs-path="\/tmp\/audit\/&lt;test&gt;"/);
+  assert.ok(!changed.includes('<test>'));
+  runInNewContext('execute("rm -r /tmp/audit");execute("touch /missing/file")',context);
+  const removed=runInNewContext('terminalTreeView()',context);
+  assert.ok(!removed.includes('/tmp/audit'));
+  assert.match(removed,/Entrées sans répertoire parent/);
+  assert.match(removed,/data-fs-path="\/missing\/file"/);
+});
+
+check('Atelier Bash: modes, shebang, activités des sept domaines et isolation', () => {
+  const context={window:{ECE_LINUX_LABS:Array(7).fill({})},TextEncoder,esc:s=>String(s),console};
+  runInNewContext(read('courses/linux/terminal/fs.js'),context);
+  runInNewContext('const state={fs:{"/unique":{text:"persisté"}},cwd:"/unique",bashMode:"direct",bashExecutable:true};'+read('courses/linux/terminal/engine.js')+read('courses/linux/terminal/bash.js'),context);
+  const api=runInNewContext('({bashSimulate,bashShebang,bashExerciseCheck,BASH_ACTIVITIES,state})',context);
+  const domains=new Set(api.BASH_ACTIVITIES.map(a=>a.part));assert.equal(domains.size,7);
+  for(const p of domains)for(const kind of ['example','exercise'])assert.ok(api.BASH_ACTIVITIES.some(a=>a.part===p&&a.kind===kind));
+  for(const a of api.BASH_ACTIVITIES){
+    const r=api.bashSimulate(a.solution||a.source,a.requiresDirect?'direct':'explicit',!!a.requiresDirect);
+    assert.equal(r.status,0,a.id);assert.equal(r.complete,true,a.id);
+    if(a.kind==='exercise'){assert.equal(api.bashExerciseCheck(a,r),true,a.id);const start=api.bashSimulate(a.source,'explicit',false);assert.equal(api.bashExerciseCheck(a,start),false,a.id+' initial');}
+  }
+  assert.equal(api.state.cwd,'/unique');assert.equal(JSON.stringify(api.state.fs),'{"/unique":{"text":"persisté"}}');
+  const root=mkdtempSync(process.cwd()+'/.bash-audit-');
+  try{
+    // Exécution de scripts de test fixes uniquement, avec Bash réel appelant ./script.sh.
+    const fixtures=[['#!/bin/bash','valid'],['#!/usr/bin/env bash','valid'],['#/bin/bash','malformed'],['#/bin/bashdfdf','malformed'],['#/b/bash','malformed'],['#!/bin/bashdfdf','missing-interpreter'],['#!/b/bash','missing-interpreter'],['','absent'],['#!','empty']];
+    for(const [header,kind] of fixtures){
+      const source=(header?header+'\n':'')+'echo ECE\n';assert.equal(api.bashShebang(source).kind,kind);
+      const path=root+'/script.sh';writeFileSync(path,source);
+      for(const executable of [false,true]){
+        chmodSync(path,executable?0o700:0o600);
+        for(const mode of ['explicit','direct']){
+          const real=spawnSync('bash',['-c',mode==='direct'?'./script.sh':'bash script.sh'],{cwd:root,encoding:'utf8',timeout:3000});
+          const simulated=api.bashSimulate(source,mode,executable);
+          assert.equal(simulated.status,real.status,header+' '+mode+' '+executable);
+          if(real.status===0)assert.equal(simulated.output,real.stdout.trimEnd());
+          else assert.equal(simulated.output.includes('ECE'),false);
+        }
+      }
+    }
+  }finally{rmSync(root,{recursive:true,force:true})}
+  const parsed=api.bashSimulate('NOM=ECE\necho Bonjour $NOM\nfor x in un deux; do echo $x; done');assert.equal(parsed.output,'Bonjour ECE\nun\ndeux');
+  assert.match(api.bashSimulate('for x in un deux; do\necho $x').output,/done manquant/);
+  assert.equal(api.bashSimulate('false\necho $?').output,'1');
+  assert.equal(api.bashSimulate('if test 85 -gt 80; then echo Alerte; else echo OK; fi').output,'Alerte');
+  assert.equal(api.bashSimulate('mkdir -p /tmp/a\ncp /etc/hosts /tmp/a/hosts').changes.length,2);
+  assert.equal(api.bashSimulate('echo $(whoami)').status,null);
+  assert.equal(api.bashSimulate('while true; do echo x; done').complete,false);
+  assert.equal(api.bashSimulate('#!/bin/sh\necho ok','direct',true).status,null);
+});
+
 check('No missing local stylesheet or image references', () => {
   const references = [...html.matchAll(/(?:href|src)=["']([^"']+)["']/g)].map(match => match[1].replace(/^\.\.\//, '').split('?')[0]);
   for (const path of references) {
@@ -139,6 +206,57 @@ check('Progress calculations preserve XP and domain counts', () => {
   assert.deepEqual(Array.from(domains, item => Array.from(item).slice(1)), [[2, 2], [1, 0]]);
   assert.ok(app.includes('window.ECE_PROGRESS.summary('));
   assert.ok(app.includes('window.ECE_PROGRESS.byDomain('));
+});
+
+check('Phase 5: formative evidence, domain recommendations and legacy compatibility', () => {
+  const context={window:{}};
+  runInNewContext(progress,context);
+  const api=context.window.ECE_PROGRESS;
+  const data={parts:[{title:'A'},{title:'B'}],commands:[{name:'pwd',part:0},{name:'grep',part:1}],
+    concepts:[{id:'a',title:'A1',part:1},{id:'b',title:'B1',part:2}],
+    questions:[{id:'q1',part:1,concept:'a'},{id:'q2',part:1,concept:'a'},{id:'q3',part:2,concept:'b'}],
+    simulators:[{id:'s1',part:1,title:'S1'},{id:'s2',part:2,title:'S2'}],
+    labs:[{title:'L1'},{title:'L2'}],projects:[{title:'W1'},{title:'W2'}],
+    cases:[{id:'c1',part:1,title:'C1'},{id:'c2',part:2,title:'C2'}]};
+  const st={conceptDone:new Set(),done:new Set(),labStarted:new Set(),labDone:new Set(),labProjectDone:new Set(),labCaseDone:new Set(),simExplored:new Set(),simValidated:new Set(),practiceHistory:[]};
+  let rows=api.report(st,data);
+  assert.equal(rows[0].next.kind,'concept');
+  assert.equal(rows[0].answered,0);
+  assert.equal(api.nextDomain(rows).part,1);
+  st.conceptDone.add('b');
+  assert.equal(api.nextDomain(api.report(st,data)).part,2,'continue a started domain');
+  st.conceptDone.add('a');
+  st.practiceHistory.push({part:1,points:0,total:2,questionIds:['q1','q2']});
+  rows=api.report(st,data);
+  assert.equal(rows[0].sessionCount,1);
+  assert.equal(rows[0].answered,0,'legacy score cannot reveal individual results');
+  assert.equal(rows[0].next.kind,'learn');
+  st.practiceHistory.push({part:0,points:0.5,total:3,questionIds:['q1','q2','q3'],evidence:[{id:'q1',score:0.5},{id:'q3',score:0},{id:'bad',score:0}]});
+  rows=api.report(st,data);
+  assert.equal(rows[0].answered,1,'unanswered question not diagnosed');
+  assert.equal(rows[0].review,1,'partial credit remains to review');
+  assert.equal(rows[0].next.kind,'review');
+  assert.equal(rows[1].answered,1,'mixed domain evidence attributed to question metadata');
+  st.practiceHistory.push({part:1,points:1,total:2,questionIds:['q1','q2'],evidence:[{id:'q1',score:1},{id:'q2',score:2},{id:'q3',score:1}]});
+  rows=api.report(st,data);
+  assert.equal(rows[0].review,0,'latest actual response supersedes old evidence');
+  assert.equal(rows[0].answered,1,'invalid score rejected');
+  assert.equal(rows[1].review,1,'undrawn question cannot overwrite evidence');
+  st.done.add(0);
+  assert.equal(api.report(st,data)[0].next.kind,'sim');
+  st.simValidated.add('s1');
+  assert.equal(api.report(st,data)[0].metrics.explored.done,1);
+  assert.equal(api.report(st,data)[0].next.kind,'lab');
+  st.labDone.add(0);
+  assert.equal(api.report(st,data)[0].next.kind,'labproject');
+  st.labProjectDone.add(0);
+  assert.equal(api.report(st,data)[0].next.kind,'labcase');
+  st.labCaseDone.add('c1');
+  assert.equal(api.report(st,data)[0].complete,true);
+  assert.equal(api.summary(st,2).xp,175);
+  assert.equal(api.nextDomain(api.report(st,data)).part,2);
+  assert.match(read('components/enrichment.js'),/evidence:s.questions.filter/);
+  assert.match(app,/entrainements:state.practiceHistory/);
 });
 
 check('ECE Learn catalog lists four subjects without premature links', () => {
@@ -736,4 +854,33 @@ check('Phase 4.2: 14 independent diagnostics, all proof variants, scripts, decis
 check('Phase 4.3: reference commands and Bash cases agree with Linux utilities',()=>{
  const r=spawnSync(process.execPath,['tests/lab-scientific.test.mjs'],{encoding:'utf8',timeout:30000});
  assert.equal(r.status,0,r.stderr||r.stdout);console.log(r.stdout.trim());
+});
+
+check('Phase 5.5–5.8: dated evidence, intervals, calendar capacity, resume and invalid records',()=>{
+ const ctx={window:{}};runInNewContext(read('js/revision.js'),ctx);const r=ctx.window.ECE_REVISION;
+ const qs=Array.from({length:12},(_,i)=>({id:'q'+i,part:i<10?1:2,concept:i<10?'a':'b',level:i%2?'Appliquer':'Comprendre',type:'QCU',options:['a','b'],correct:[0]}));
+ const date=s=>new Date(s+'T12:00:00');
+ const session=(id,score,mode='targeted')=>({mode,questionIds:[id],evidence:[{id,score}]});
+ const rec={};r.ingest(rec,session('q0',0.5),qs,date('2026-03-28'));assert.equal(rec.q0.due,'2026-03-29');
+ r.ingest(rec,session('q0',1,'review'),qs,date('2026-03-29'));assert.equal(rec.q0.due,'2026-03-30');
+ r.ingest(rec,session('q0',1,'review'),qs,date('2026-03-30'));assert.equal(rec.q0.due,'2026-04-02');
+ r.ingest(rec,session('q0',1),qs,date('2026-03-31'));assert.equal(rec.q0.due,'2026-04-02','early success does not postpone');
+ r.ingest(rec,session('q0',1,'review'),qs,date('2026-04-02'));assert.equal(rec.q0.due,'2026-04-09');
+ r.ingest(rec,session('q0',1,'review'),qs,date('2026-04-09'));assert.equal(rec.q0.due,'2026-04-23');
+ r.ingest(rec,session('q0',1,'review'),qs,date('2026-04-23'));assert.equal(rec.q0.due,'2026-05-23');
+ r.ingest(rec,session('q0',1,'review'),qs,date('2026-05-23'));assert.equal(rec.q0.due,'2026-06-22');
+ r.ingest(rec,session('q0',1,'guided'),qs,date('2026-06-01'));assert.equal(rec.q0.stage,0);assert.equal(rec.q0.due,'2026-06-02');assert.equal(rec.q0.independent,false);
+ r.ingest(rec,session('q0',0,'review'),qs,date('2026-06-02'));assert.equal(rec.q0.stage,0);assert.equal(rec.q0.score,0);
+ const old=[{...session('q0',0),date:'2026-06-01T12:00:00'},{...session('q1',1),date:'invalid'},{mode:'exam',questionIds:['q2'],points:0,total:1,date:'2026-06-01T12:00:00'}];
+ const migrated=r.restoreRecords(null,old,qs,date('2026-06-02'));assert.deepEqual(Object.keys(migrated),['q0']);
+ const restored=r.restoreRecords({version:1,records:{...migrated,q1:{score:4},unknown:migrated.q0}},old,qs,date('2026-06-02'));assert.deepEqual(Object.keys(restored),['q0']);
+ for(let i=0;i<qs.length;i++)r.ingest(rec,session(qs[i].id,i%2===0?0:1),qs,date('2026-06-02'));
+ r.ingest(rec,{mode:'targeted',questionIds:['q1'],evidence:[{id:'q3',score:0},{id:'q1',score:5}]},qs,date('2026-06-03'));assert.equal(rec.q3.score,1);
+ const plan=r.plan(rec,qs,{part:1,capacity:5},'2026-06-03');assert.equal(plan.due,10);assert.equal(plan.days.length,7);assert.equal(plan.days[0].ids.length,5);assert.equal(plan.days[1].ids.length,5);assert.equal(plan.scheduled,10);assert.equal(new Set(plan.days.flatMap(d=>d.ids)).size,10);assert.ok(plan.days[0].ids.every(id=>rec[id].score===0));
+ assert.equal(r.plan(rec,qs,{part:2,capacity:5},'2026-06-03').due,2);
+ const concepts=[{id:'a',part:1,title:'A'},{id:'b',part:2,title:'B'}];const map=r.map(concepts,qs,rec,new Set(['a']));assert.equal(map[0].answered,10);assert.equal(map[0].review,5);assert.equal(map[0].full,5);assert.equal(map[0].levels[0].answered,5);assert.equal(map[1].studied,false);
+ const s={mode:'targeted',part:1,index:1,questions:qs.slice(0,3),orders:{q0:[1,0],q1:[0,1],q2:[1,0]},responses:{q0:[0]},deadline:null,draft:[1],finished:false};
+ const snap=r.snapshot(s);const back=r.restoreSession(snap,qs);assert.equal(back.index,1);assert.deepEqual(Array.from(back.orders.q0),[1,0]);assert.deepEqual(Array.from(back.responses.q0),[0]);assert.deepEqual(Array.from(back.draft),[1]);
+ assert.equal(r.restoreSession({...snap,questionIds:['q0','q0']},qs),null);assert.equal(r.restoreSession({...snap,orders:{...snap.orders,q1:[0,0]}},qs),null);assert.equal(r.restoreSession({...snap,responses:{q0:[99]}},qs),null);assert.equal(r.restoreSession({...snap,responses:{}},qs),null);assert.equal(r.snapshot({...s,finished:true}),null);
+ const rc={id:'rc',part:1,concept:'a',type:'RC',options:[],correct:['pwd']};const short=r.restoreSession({version:1,mode:'guided',part:1,index:0,questionIds:['rc'],orders:{rc:[]},responses:{},deadline:null,draft:'pwd'},[rc]);assert.equal(short.draft,'pwd');
 });
