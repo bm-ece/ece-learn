@@ -718,59 +718,155 @@ try {
     assert.deepEqual(errors, [], `${label}: laboratory JavaScript errors`);
     assert.deepEqual(failedAssets, [], `${label}: laboratory assets`);
     await page.evaluate(() => goto('sim'));
-    await page.waitForFunction(() => document.querySelector('#simcontent')?.textContent?.includes('Ordonnancement CPU'));
-    assert.equal(await page.locator('[data-sim]').count(), 44, `${label}: forty-four simulator choices`);
+    const opened=page.locator('.sim-detail-hero');
+    const catalogCards=page.locator('.sim-nav [data-sim]');
+    assert.equal(await opened.count(),0);
+    assert.equal(await page.locator('#simcontent').count(),0);
+    assert.equal(await catalogCards.count(),44,`${label}: forty-four simulator choices`);
+    assert.equal(await page.locator('.sim-card-action').count(),44);
+    assert.ok((await page.locator('.sim-card-action').allTextContents()).every(x=>x==='Découvrir →'));
+    assert.equal(await page.locator('.sim-nav [data-sim-card-status]').count(),44);
+    // Les badges doivent rester en face du domaine, sans recouvrement, y compris sur mobile.
+    assert.equal(await catalogCards.locator('.sim-card-heading').count(),44);
+    const cardLayout=await catalogCards.evaluateAll(cards=>cards.map(card=>{
+      const head=card.querySelector('.sim-card-heading').getBoundingClientRect();
+      const p=card.querySelector('.sim-domain').getBoundingClientRect();
+      const badge=card.querySelector('.sim-card-status').getBoundingClientRect();
+      const title=card.querySelector('strong').getBoundingClientRect();
+      const action=card.querySelector('.sim-card-action').getBoundingClientRect();
+      const desc=card.querySelector('.sim-nav-desc').getBoundingClientRect();
+      const c=card.getBoundingClientRect();
+      return Math.abs((p.top+p.bottom)/2-(badge.top+badge.bottom)/2)<2
+        && p.right<=badge.left&&Math.abs(head.right-badge.right)<2
+        && badge.right<=c.right&&head.bottom<=title.top&&desc.bottom<=action.top&&action.bottom<=c.bottom;
+    }));
+    assert.ok(cardLayout.every(Boolean),label+': badge beside domain and action below description');
+
+    assert.ok((await page.locator('.sim-nav [data-sim-card-status]').allTextContents()).every(x=>['Non exploré','Exploré','Validé'].includes(x)));
+    assert.equal(await page.locator('[data-sim-card-status="permissions"]').innerText(),'Non exploré');
+    assert.equal(await page.locator('[data-sim-card-status="permissions"]').getAttribute('data-sim-status'),'unexplored');
+
     assert.match(await page.locator('.sim-intro').innerText(),/expérimentation et la visualisation interactive/);
     const domainFilter=page.locator('#sim-domain-filter');
+    const assertSimDomain=async part=>{
+      assert.equal(await page.locator('.nav[data-nav=sim]').getAttribute('aria-current'),'page');
+      assert.deepEqual(await page.locator('#domains .domain-card.on').evaluateAll(cards=>cards.map(c=>Number(c.dataset.domain)+1)),part?[part]:[],label+': selected simulator domain');
+      assert.deepEqual(await page.locator('#domains .domain-card[aria-current="true"]').evaluateAll(cards=>cards.map(c=>Number(c.dataset.domain)+1)),part?[part]:[],label+': accessible simulator domain selection');
+    };
+    await assertSimDomain(0);
+    const returnSim=async()=>{if(await opened.count()){await page.locator('[data-sim-back]').click();await opened.waitFor({state:'detached'});}};
+    const openSim=async id=>{await returnSim();await page.locator('.sim-nav [data-sim="'+id+'"]').click();await opened.waitFor({state:'visible'});};
     assert.equal(await domainFilter.locator('option').count(),8);
     for(const [part,expected] of [[1,4],[2,7],[3,6],[4,7],[5,6],[6,7],[7,7]]){
       await domainFilter.selectOption(String(part));
-      assert.equal(await page.locator('.sim-nav [data-sim]').count(),expected);
+      await assertSimDomain(part);
+      assert.equal(await catalogCards.count(),expected);
       assert.ok((await page.locator('.sim-nav .sim-domain').allTextContents()).every(x=>x==='P'+part));
-      assert.equal(await page.locator('.sim-nav [aria-pressed="true"]').count(),1);
+      assert.equal(await page.locator('.sim-nav [aria-haspopup]').count(),0);
       assert.match(await page.locator('.sim-catalog-filter [role="status"]').innerText(),new RegExp('^'+expected+' simulateur'));
       assert.equal(new URL(page.url()).searchParams.get('domaine'),String(part));
+      assert.equal(await opened.count(),0);
     }
-    await page.locator('.sim-nav [data-sim="containers"]').click();
-    assert.equal(await domainFilter.inputValue(),'7');
+    await openSim('containers');
+    assert.equal(await domainFilter.count(),0);
+    assert.equal(await page.locator('#sim-detail-title').innerText(),'Conteneurs Linux');
+    await assertSimDomain(7);
+    assert.equal(new URL(page.url()).searchParams.get('domaine'),'7');
     await page.reload({waitUntil:'load'});
+    assert.equal(await opened.isVisible(),true);
+    assert.equal(await catalogCards.count(),0);
+    assert.equal(await page.locator('#sim-detail-title').innerText(),'Conteneurs Linux');
+    await assertSimDomain(7);
+    await returnSim();
     assert.equal(await domainFilter.inputValue(),'7');
-    assert.equal(await page.locator('.sim-nav [data-sim]').count(),7);
-    assert.equal(await page.locator('.sim-nav [data-sim="containers"]').getAttribute('aria-pressed'),'true');
+    await assertSimDomain(7);
+    assert.equal(await catalogCards.count(),7);
+    await openSim('containers');
+    await page.locator('.nav[data-nav=sim]').click();
+    await opened.waitFor({state:'detached'});
+    assert.equal(await domainFilter.inputValue(),'7');
+    await assertSimDomain(7);
+    assert.equal(await page.evaluate(()=>document.activeElement?.dataset.sim),'containers');
     await domainFilter.selectOption('0');
-    assert.equal(await page.locator('.sim-nav [data-sim]').count(),44);
+    await assertSimDomain(0);
+    assert.equal(await catalogCards.count(),44);
     assert.equal(new URL(page.url()).searchParams.has('domaine'),false);
-    assert.equal(await page.locator('.sim-nav [data-sim="containers"]').getAttribute('aria-pressed'),'true');
-
+    const lateCard=page.locator('.sim-nav [data-sim="embedded-linux"]');
+    await lateCard.scrollIntoViewIfNeeded();
+    const lateTitle=await lateCard.locator('strong').innerText();
+    const before=await page.evaluate(()=>catalogPosition());
+    assert.ok(before.main>0||before.window>0,`${label}: catalogue has scrolled`);
+    await lateCard.click();
+    assert.equal(await opened.isVisible(),true);
+    assert.equal(await page.locator('#sim-detail-title').innerText(),lateTitle);
+    await assertSimDomain(7);
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'sim-detail-title');
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    assert.equal(await catalogCards.count(),0);
+    assert.equal(await page.locator('.nav[data-nav=sim]').getAttribute('aria-current'),'page');
+    assert.ok(await page.evaluate(()=>{
+      const hero=document.querySelector('.sim-detail-hero').getBoundingClientRect(),app=document.getElementById('app').getBoundingClientRect();
+      return Math.abs(hero.left-app.left)<=2&&Math.abs(hero.right-app.right)<=2&&document.documentElement.scrollWidth<=innerWidth+2;
+    }),label+': dedicated page occupies the main workspace');
+    assert.deepEqual(await page.evaluate(()=>catalogPosition()),{main:0,window:0});
+    await returnSim();
+    assert.equal(await page.evaluate(()=>document.activeElement?.dataset.sim),'embedded-linux');
+    assert.equal(await domainFilter.inputValue(),'0');
+    await assertSimDomain(0);
+    const after=await page.evaluate(()=>catalogPosition());
+    assert.ok(Math.abs(after.main-before.main)<3&&Math.abs(after.window-before.window)<3,`${label}: catalogue position restored: ${JSON.stringify({before,after})}`);
+    await page.goForward();
+    assert.equal(await opened.isVisible(),true);
+    assert.equal(await page.locator('#sim-detail-title').innerText(),lateTitle);
+    await assertSimDomain(7);
+    assert.deepEqual(await page.evaluate(()=>catalogPosition()),{main:0,window:0});
+    await page.goBack();
+    assert.equal(await opened.count(),0);
+    assert.equal(await page.evaluate(()=>document.activeElement?.dataset.sim),'embedded-linux');
+    assert.equal(await page.locator('#simcontent').count(),0);
+    assert.equal(await domainFilter.inputValue(),'0');
+    await assertSimDomain(0);
+    await page.goto(base+'linux/?view=sim&simulateur=containers&domaine=7');
+    await returnSim();
+    assert.equal(await domainFilter.inputValue(),'7');
+    await assertSimDomain(7);
+    assert.equal(await catalogCards.count(),7);
+    await domainFilter.selectOption('0');
+    await assertSimDomain(0);
     for (const kind of ['architecture','pipes','shell','permissions','filesystem','memory','network','containers','lifecycle','process']) {
-      await page.locator(`[data-sim="${kind}"]`).click();
+      await openSim(kind);
       assert.ok((await page.locator('#simcontent').innerText()).trim().length > 100, `${label}: ${kind} simulator empty`);
     }
     // Interactions réelles : permissions octales, curseur mémoire et ordonnanceur.
-    await page.locator('[data-sim="permissions"]').click();
+    await openSim('permissions');
     await page.locator('[data-perm="0"]').selectOption('7');
     await page.locator('[data-perm="1"]').selectOption('0');
     await page.locator('[data-perm="2"]').selectOption('0');
     assert.equal(await page.evaluate(() => state.perm), '700', `${label}: permissions selection updates state`);
+    assert.equal(await page.locator('[data-sim-panel-status]').innerText(),'Exploré');
+    assert.equal(await page.locator('[data-sim-panel-status]').getAttribute('data-sim-status'),'explored');
+
     assert.ok((await page.locator('#simcontent').innerText()).includes('chmod 700 fichier.txt'), `${label}: octal permissions rendered`);
-    await page.locator('[data-sim="memory"]').click();
+    await returnSim();
+    assert.equal(await page.locator('[data-sim-card-status="permissions"]').innerText(),'Exploré');
+    assert.equal(await page.locator('[data-sim-card-status="permissions"]').getAttribute('data-sim-status'),'explored');
+    await openSim('memory');
     await page.locator('#ram').fill('92');
     assert.equal(await page.evaluate(() => state.ram), 92, `${label}: memory slider updates state`);
     assert.match(await page.locator('#simcontent').innerText(), /ÉLEVÉE/, `${label}: high memory pressure displayed`);
-    await page.locator('[data-sim="process"]').click();
+    await openSim('process');
     const initialTick = await page.evaluate(() => state.simTick);
     await page.locator('[data-tick="1"]').click();
     assert.equal(await page.evaluate(() => state.simTick), initialTick + 1, `${label}: scheduler advances`);
     await page.locator('[data-tickreset="1"]').click();
     assert.equal(await page.evaluate(() => state.simTick), 0, `${label}: scheduler resets`);
-    await page.locator('[data-sim="network"]').click();
+    await openSim('network');
     for (const stage of ['DNS', 'ROUTAGE', 'INTERFACE', 'SOCKET']) {
       assert.ok((await page.locator('#simcontent').innerText()).includes(stage), `${label}: network stage ${stage}`);
     }
     // Phase 3: vérifier de vraies transitions, les routes et chaque nouveau modèle.
     const action = key => page.locator('[data-sim-action="'+key+'"]').click();
     const field = (key,value) => page.locator('[data-sim-field="'+key+'"]').selectOption(value);
-    const openSim = id => page.locator('[data-sim="'+id+'"]').click();
     await openSim('architecture');
     for(const mode of ['boot','call']){
       await field('archMode',mode);
@@ -920,23 +1016,45 @@ try {
     for(const id of ['architecture','pipes','shell','process','lifecycle','filesystem','permissions','memory','network','containers','privileges','shell-expansion','synchronization','deadlock','paths','address-space','observatory','virtualization','regex','log-analysis','find-files','text-tools','resources','awk-aggregate','script-flow','fd-inheritance','mount-persistence','cow','services','unix-composition','cut-wc','bash-loops','bash-debug','cron-planner','strace-reading','job-control','pseudo-filesystems','mount-errors','page-cache-swap','load-average','sysctl-parameters','ssh-session','docker-lifecycle','embedded-linux']){
       await page.goto(base+'linux/?view=sim&simulateur='+id);
       assert.equal(await page.evaluate(()=>state.sim),id);
-      assert.equal(await page.locator('.sim-panel .sim-goal').count(),1,label+': single objective '+id);
-      assert.equal(await page.locator('[data-sim="'+id+'"]').getAttribute('aria-pressed'),'true');
+      await assertSimDomain(await page.evaluate(()=>SIMULATORS.find(s=>s.id===state.sim).part));
+      assert.equal(await page.evaluate(()=>state.simDomain),0);
+      assert.equal(await page.locator('.sim-detail-hero .sim-detail-goal').count(),1,label+': single objective '+id);
+      assert.equal(await page.locator('#sim-detail-title').count(),1);
+      assert.equal(await page.locator('[data-sim-back]').count(),1);
+      assert.equal(await catalogCards.count(),0);
+      assert.equal(await page.locator('dialog[open]').count(),0);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+': no horizontal overflow '+id);
     }
     // Les trois modes sont distincts et les 44 défis sont réellement validables.
     const allGuides=await page.evaluate(()=>Object.entries(SIM_GUIDES).map(([id,g])=>[id,g[4],SIM_TRANSFER[id][2]]));
+    const assertSimHeader=async(id,resetExpected)=>{
+      const layout=await page.locator('#app').evaluate(app=>{
+        const rect=sel=>app.querySelector(sel)?.getBoundingClientRect();
+        const header=rect('.sim-panel-heading'),domain=rect('.sim-panel-heading .eyebrow'),badge=rect('[data-sim-panel-status]'),title=rect('#sim-detail-title'),modes=rect('.sim-mode-bar'),reset=rect('.sim-reset-actions button'),hero=rect('.sim-detail-hero');
+        return {
+          aligned:Math.abs((domain.top+domain.bottom)-(badge.top+badge.bottom))<=2,
+          edges:Math.abs(domain.left-header.left)<=2&&Math.abs(badge.right-header.right)<=2,
+          noOverlap:domain.right<=badge.left&&Math.max(domain.bottom,badge.bottom)<=title.top+2,
+          reset:!!reset,resetPosition:!reset||(reset.top>=modes.bottom&&Math.abs(reset.right-modes.right)<=2),
+          noOverflow:header.right<=hero.right&&domain.left>=hero.left&&app.querySelector('.sim-panel-heading').scrollWidth<=app.querySelector('.sim-panel-heading').clientWidth+2
+        };
+      });
+      assert.deepEqual(layout,{aligned:true,edges:true,noOverlap:true,reset:resetExpected,resetPosition:true,noOverflow:true},label+': simulator header '+id);
+    };
     for(const [id,correct,second] of allGuides){
       await page.goto(base+'linux/?view=sim&simulateur='+id+'&mode=discovery');
       assert.equal(await page.locator('.sim-mode-bar [aria-pressed=true]').innerText(),'Découverte');
       assert.equal(await page.locator('.sim-learning h3').first().innerText(),'Comprendre le mécanisme');
       assert.equal(await page.locator('[data-sim-action]').count(),0);
+      await assertSimHeader(id,false);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+': discovery overflow '+id);
       await page.locator('.sim-mode-bar [data-sim-mode=experiment]').click();
       assert.equal(await page.locator('.sim-mode-bar [aria-pressed=true]').innerText(),'Expérimentation');
+      await assertSimHeader(id,true);
       assert.equal(await page.locator('.sim-observe').count(),1);
       await page.locator('.sim-mode-bar [data-sim-mode=challenge]').click();
       assert.equal(await page.locator('.sim-observe').count(),0);
+      await assertSimHeader(id,true);
       assert.equal(await page.locator('[data-sim-answer]').count(),3);
       await page.locator('[data-sim-answer="'+((correct+1)%3)+'"]').click();
       assert.match(await page.locator('.sim-feedback').innerText(),/à revoir/);
@@ -954,12 +1072,17 @@ try {
       await page.locator('[data-sim-answer="'+second+'"]').click();
       assert.match(await page.locator('.sim-feedback').innerText(),/Défi réussi/);
       assert.equal(await page.locator('[data-sim-panel-status]').innerText(),'Validé');
+      assert.equal(await page.locator('[data-sim-panel-status]').getAttribute('data-sim-status'),'validated');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+': challenge overflow '+id);
+      await returnSim();
+      assert.equal(await page.locator('[data-sim-card-status="'+id+'"]').innerText(),'Validé');
+      assert.equal(await page.locator('[data-sim-card-status="'+id+'"]').getAttribute('data-sim-status'),'validated');
     }
     await page.reload();
     assert.equal(await page.evaluate(()=>state.simValidated.size),44);
     assert.equal(await page.evaluate(()=>state.simExplored.size),44);
     assert.equal(await page.locator('[data-sim-validated-count]').innerText(),'44/44');
+    await openSim('architecture');
     await page.locator('.sim-mode-bar [data-sim-mode=challenge]').click();
     assert.match(await page.locator('.sim-feedback').innerText(),/Défi réussi/);
     const missions=await page.evaluate(()=>DIAGNOSTIC_MISSIONS.map(m=>[m.id,m.steps.map(s=>s[5])]));
