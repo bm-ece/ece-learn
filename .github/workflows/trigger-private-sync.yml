@@ -80,11 +80,12 @@ jobs:
       group: downstream-${{ needs.validate.outputs.stable_sha }}
       cancel-in-progress: false
     steps:
-      - name: Request downstream simulation via API
+      - name: Request downstream workflow via API
         env:
           SYNC_TOKEN: ${{ secrets.PRIVATE_SYNC_TOKEN }}
           SYNC_TARGET: ${{ secrets.PRIVATE_SYNC_TARGET }}
           STABLE_SHA: ${{ needs.validate.outputs.stable_sha }}
+          PUBLISH_MODE: ${{ vars.PRIVATE_SYNC_PUBLISH }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -95,8 +96,9 @@ jobs:
               raise SystemExit("Missing or invalid dispatch configuration.")
           if target == os.environ["GITHUB_REPOSITORY"]:
               raise SystemExit("Destination must not be the source.")
-          # Hard-coded dry run: publication requires a future reviewed code change.
-          data = json.dumps({"ref":"main","inputs":{"publish":"false","automatic":"true","expected_stable_sha":sha}}).encode()
+          # Publication requires exact opt-in here AND the private repository gate.
+          mode = "true" if os.environ.get("PUBLISH_MODE") == "true" else "false"
+          data = json.dumps({"ref":"main","inputs":{"publish":mode,"automatic":"true","expected_stable_sha":sha}}).encode()
           url = "https://api.github.com/repos/" + target + "/actions/workflows/transfer-ece.yml/dispatches"
           req = urllib.request.Request(url, data=data, method="POST", headers={
               "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
@@ -112,5 +114,5 @@ jobs:
               raise SystemExit("Dispatch rejected (HTTP %d)." % error.code) from None
           except (urllib.error.URLError, TimeoutError):
               raise SystemExit("Dispatch connection failed.") from None
-          print("Downstream simulation requested.")
+          print("Downstream workflow requested (publish=" + mode + ").")
           PY
