@@ -5,8 +5,6 @@ on:
     workflows: ['Linux regression checks']
     types: [completed]
     branches: [main]
-  push:
-    branches: [automation/prepare-event-sync]
 
 permissions: {}
 
